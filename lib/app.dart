@@ -99,7 +99,17 @@ class _WaveformAppState extends State<WaveformApp> with WidgetsBindingObserver {
             ctx.read<LibraryProvider>(),
           ),
         ),
-        ChangeNotifierProvider(create: (_) => PlaylistProvider(storage)),
+        ChangeNotifierProvider(
+          create: (ctx) {
+            final handler = ctx.read<WaveformAudioHandler>();
+            final provider = PlaylistProvider(storage);
+            provider.addListener(handler.refreshMediaControls);
+            handler.libraryChanged.listen((_) {
+              provider.loadPlaylists();
+            });
+            return provider;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => ColorProvider()),
       ],
       child: _ColorSync(

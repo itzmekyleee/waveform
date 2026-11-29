@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../models/playlist_model.dart';
 import '../models/song_model.dart';
 import 'storage_service.dart';
 
@@ -30,6 +31,12 @@ class WaveformAudioHandler extends BaseAudioHandler
   final StreamController<List<Song>> _queueController =
       StreamController<List<Song>>.broadcast();
   Stream<List<Song>> get queueStream => _queueController.stream;
+
+  /// Emits when a custom media action changed favorites or playlists so the
+  /// UI providers can reload their state.
+  final StreamController<void> _libraryChangedController =
+      StreamController<void>.broadcast();
+  Stream<void> get libraryChanged => _libraryChangedController.stream;
 
   WaveformAudioHandler(this._storage) {
     _init();
@@ -139,10 +146,26 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   void _broadcastState() {
+    final song = currentSong;
+    final isFavorite = song != null && _storage.isFavorite(song.id);
     final controls = <MediaControl>[
       MediaControl.skipToPrevious,
       if (_player.playing) MediaControl.pause else MediaControl.play,
       MediaControl.skipToNext,
+      if (song != null)
+        MediaControl.custom(
+          androidIcon: isFavorite
+              ? 'drawable/ic_notification_favorite_filled'
+              : 'drawable/ic_notification_favorite',
+          label: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+          name: 'toggleFavorite',
+        ),
+      if (song != null)
+        MediaControl.custom(
+          androidIcon: 'drawable/ic_notification_playlist',
+          label: 'Add to playlist',
+          name: 'addToPlaylist',
+        ),
     ];
     playbackState.add(
       PlaybackState(
@@ -187,6 +210,50 @@ class WaveformAudioHandler extends BaseAudioHandler
   @override
   Future<void> skipToQueueItem(int index) async {
     await playAtQueueIndex(index);
+  }
+
+  /// Re-publishes playback state so the custom favorite icon stays in sync
+  /// when the favorite is toggled from inside the app.
+  void refreshMediaControls() => _broadcastState();
+
+  /// Handles the extra lock-screen / Android Auto controls. Android's media
+  /// notification itself only renders play/pause/prev/next, but these custom
+  /// actions are attached to the MediaSession for other controllers.
+  @override
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    final song = currentSong;
+    if (song == null) return null;
+
+    switch (name) {
+      case 'toggleFavorite':
+        await _storage.toggleFavorite(song.id);
+        _libraryChangedController.add(null);
+        _broadcastState();
+        return null;
+      case 'addToPlaylist':
+        final playlists = _storage.getAllPlaylists();
+        if (playlists.isEmpty) {
+          await _storage.savePlaylist(
+            Playlist(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              name: 'My Playlist',
+              songIds: [song.id],
+            ),
+          );
+        } else {
+          playlists.sort((a, b) => b.dateModified.compareTo(a.dateModified));
+          final target = playlists.first;
+          if (!target.songIds.contains(song.id)) {
+            target.songIds.add(song.id);
+            target.dateModified = DateTime.now();
+            await _storage.savePlaylist(target);
+          }
+        }
+        _libraryChangedController.add(null);
+        return null;
+      default:
+        return super.customAction(name, extras);
+    }
   }
 
   Future<void> setShuffleModeEnabled(bool enabled) async {
