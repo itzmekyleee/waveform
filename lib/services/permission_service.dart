@@ -62,6 +62,18 @@ class PermissionService {
     return status.isPermanentlyDenied;
   }
 
+  /// Re-asks for notification access when it was skipped or dismissed at
+  /// startup. Without this, Android 13+ silently hides the media notification
+  /// and the lock-screen controls for the whole session.
+  Future<bool> ensureNotificationPermission() async {
+    if (!Platform.isAndroid) return true;
+    final status = await Permission.notification.status;
+    if (status.isGranted || status.isLimited) return true;
+    if (status.isPermanentlyDenied) return false;
+    final requested = await Permission.notification.request();
+    return requested.isGranted || requested.isLimited;
+  }
+
   Future<bool> openSettings() async {
     return openAppSettings();
   }

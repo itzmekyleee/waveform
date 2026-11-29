@@ -44,6 +44,8 @@ void main() async {
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'com.waveform.audio',
           androidNotificationChannelName: 'Waveform Music',
+          androidNotificationChannelDescription:
+              'Playback controls and current track',
           androidNotificationOngoing: false,
           androidStopForegroundOnPause: false,
           androidNotificationClickStartsActivity: true,

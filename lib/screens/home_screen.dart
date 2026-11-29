@@ -8,6 +8,7 @@ import '../providers/playlist_provider.dart';
 import '../providers/color_provider.dart';
 import '../services/storage_service.dart';
 import '../services/audio_handler.dart';
+import '../services/permission_service.dart';
 import '../models/song_model.dart';
 import '../widgets/player_bar.dart';
 import '../widgets/song_actions_sheet.dart';
@@ -150,6 +151,9 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<PlaylistProvider>().loadPlaylists();
+      // The splash screen already asks once, but a dismissed dialog leaves
+      // playback with no media notification. Ask again on the first frame.
+      PermissionService().ensureNotificationPermission();
       _widePlayer = context.read<PlayerProvider>();
       _widePlayer?.addListener(_onWidePlayerChanged);
       if (_isDesktop) {
@@ -650,62 +654,59 @@ class _HomeScreenState extends State<HomeScreen>
             showNowPlaying && storage.showQueueSidebar && !twoPane;
         final queueWidth = _queueSidebarWidthFor(width);
 
-        late final Widget content;
+        // The library stays mounted underneath the player. Dragging the
+        // player down now reveals the actual library instead of an empty
+        // (black) background, and closing animates back to that same content.
+        final library = Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppConstants.contentMaxWidth,
+            ),
+            child: _buildAnimatedContent(
+              theme,
+              gutter: AppConstants.contentGutterWide,
+            ),
+          ),
+        );
+
+        late final Widget playerContent;
         late final String contentKey;
         if (twoPane) {
-          content = _buildNowPlayingLandscapeLayout(theme, width);
+          playerContent = _buildNowPlayingLandscapeLayout(theme, width);
           contentKey = 'now_playing_landscape';
         } else if (showNowPlaying) {
-          content = _buildQueueAwareContent(
+          playerContent = _buildQueueAwareContent(
             _buildNowPlayingWideLayout(theme),
             queueVisible ? queueWidth : 0.0,
           );
           contentKey = 'now_playing';
         } else {
-          content = Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppConstants.contentMaxWidth,
-              ),
-              child: _buildAnimatedContent(
-                theme,
-                gutter: AppConstants.contentGutterWide,
-              ),
-            ),
-          );
-          contentKey = 'library';
+          playerContent = const SizedBox.shrink();
+          contentKey = 'playerClosed';
         }
 
-        // Opening the player slides it up over the library; closing it slides
-        // the library back down. Both orientations use the same transition.
-        final animatedContent = AnimatedSwitcher(
-          duration: _nowPlayingSwitchDuration,
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            final key = child.key;
-            final isPlayer = key is ValueKey<String> && key.value != 'library';
-            final begin = isPlayer
-                ? const Offset(0, 0.10)
-                : const Offset(0, -0.04);
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
+        final animatedContent = Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(ignoring: showNowPlaying, child: library),
+            ),
+            AnimatedSwitcher(
+              duration: _nowPlayingSwitchDuration,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => SlideTransition(
                 position: Tween<Offset>(
-                  begin: begin,
+                  begin: const Offset(0, 1),
                   end: Offset.zero,
                 ).animate(animation),
-                child: ScaleTransition(
-                  scale: Tween<double>(
-                    begin: isPlayer ? 0.98 : 1.02,
-                    end: 1.0,
-                  ).animate(animation),
-                  child: child,
-                ),
+                child: FadeTransition(opacity: animation, child: child),
               ),
-            );
-          },
-          child: KeyedSubtree(key: ValueKey(contentKey), child: content),
+              child: showNowPlaying
+                  ? KeyedSubtree(key: ValueKey(contentKey), child: playerContent)
+                  : const SizedBox.shrink(key: ValueKey('playerClosed')),
+            ),
+          ],
         );
 
         return Row(
@@ -1510,8 +1511,8 @@ class _FloatingNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final pillRadius = BorderRadius.circular(24);
-    final indicatorRadius = BorderRadius.circular(19);
+    final pillRadius = BorderRadius.circular(16);
+    final indicatorRadius = BorderRadius.circular(12);
 
     return Center(
       child: ConstrainedBox(
@@ -1519,9 +1520,9 @@ class _FloatingNavBar extends StatelessWidget {
           maxWidth: AppConstants.floatingNavMaxWidth,
         ),
         child: Container(
-          height: 52,
-          margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          padding: const EdgeInsets.all(5),
+          height: 48,
+          margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: isDark
                 ? const Color(0xFF2C2C2E).withValues(alpha: 0.9)
@@ -1591,14 +1592,14 @@ class _FloatingNavBar extends StatelessWidget {
                                 );
                               },
                               child: AnimatedScale(
-                                scale: isSelected ? 1.04 : 1.0,
+                                scale: isSelected ? 1.03 : 1.0,
                                 duration: duration,
                                 curve: curve,
                                 child: AnimatedDefaultTextStyle(
                                   duration: duration,
                                   curve: curve,
                                   style: TextStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 9,
                                     fontWeight: isSelected
                                         ? FontWeight.w700
                                         : FontWeight.w500,
@@ -1609,10 +1610,10 @@ class _FloatingNavBar extends StatelessWidget {
                                     children: [
                                       Icon(
                                         entries[index].$1,
-                                        size: 18,
+                                        size: 16,
                                         color: iconColor,
                                       ),
-                                      const SizedBox(height: 2),
+                                      const SizedBox(height: 1.5),
                                       Text(
                                         entries[index].$2,
                                         maxLines: 1,

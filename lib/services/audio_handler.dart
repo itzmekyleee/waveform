@@ -170,8 +170,10 @@ class WaveformAudioHandler extends BaseAudioHandler
     playbackState.add(
       PlaybackState(
         processingState: _processingState,
-        playing: _player.playing &&
-            _player.processingState == ProcessingState.ready,
+        // Start the foreground service as soon as playback begins, even while
+        // the source is still buffering. Waiting for `ready` can leave the
+        // media notification (and lock-screen controls) missing entirely.
+        playing: _player.playing,
         controls: controls,
         androidCompactActionIndices: const [0, 1, 2],
         systemActions: const {MediaAction.seek},
