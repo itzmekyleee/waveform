@@ -41,11 +41,6 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
-        <service
-            android:name="com.ryanheise.audioservice.MediaNotificationService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
-        </service>
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true">
             <intent-filter>

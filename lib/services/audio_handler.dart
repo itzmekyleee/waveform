@@ -20,6 +20,7 @@ class WaveformAudioHandler extends BaseAudioHandler
   int _loadGeneration = 0;
   AudioRepeatMode _repeatMode = AudioRepeatMode.off;
   bool _isShuffle = false;
+  bool _sessionActive = false;
 
   AudioPlayer get player => _player;
   List<Song> get currentQueue => _queue;
@@ -146,6 +147,12 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   void _broadcastState() {
+    // audio_service (Android) treats a transition to idle as "session ended"
+    // and stops the foreground service. During source loading just_audio can
+    // briefly report idle, which would kill the media notification/lock screen.
+    if (_processingState == AudioProcessingState.idle && _sessionActive) {
+      return;
+    }
     final song = currentSong;
     final isFavorite = song != null && _storage.isFavorite(song.id);
     final controls = <MediaControl>[
@@ -171,9 +178,9 @@ class WaveformAudioHandler extends BaseAudioHandler
       PlaybackState(
         processingState: _processingState,
         // Start the foreground service as soon as playback begins, even while
-        // the source is still buffering. Waiting for `ready` can leave the
-        // media notification (and lock-screen controls) missing entirely.
-        playing: _player.playing,
+        // buffering. But never report "playing" while idle, which would create
+        // an invalid session state and can prevent the media notification.
+        playing: _player.playing && _processingState != AudioProcessingState.idle,
         controls: controls,
         androidCompactActionIndices: const [0, 1, 2],
         systemActions: const {MediaAction.seek},
@@ -189,14 +196,32 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() async {
+    _sessionActive = true;
+    await _player.play();
+    _broadcastState();
+  }
 
   @override
   Future<void> pause() => _player.pause();
 
   @override
   Future<void> stop() async {
+    _sessionActive = false;
     await _player.stop();
+    // Publish the idle state so Android can release the media session cleanly.
+    playbackState.add(
+      PlaybackState(
+        processingState: AudioProcessingState.idle,
+        playing: false,
+        controls: const [MediaControl.play],
+        androidCompactActionIndices: const [0],
+        updatePosition: _player.position,
+        bufferedPosition: _player.bufferedPosition,
+        speed: _player.speed,
+        queueIndex: _currentIndex,
+      ),
+    );
     await super.stop();
   }
 
@@ -326,6 +351,7 @@ class WaveformAudioHandler extends BaseAudioHandler
   Future<void> _loadQueueAndPlay(int index,
       {bool useFilePaths = false}) async {
     if (_queue.isEmpty) return;
+    _sessionActive = true;
     final generation = _loadGeneration;
     index = index.clamp(0, _queue.length - 1);
     _currentIndex = index;
@@ -366,6 +392,7 @@ class WaveformAudioHandler extends BaseAudioHandler
 
       _syncCurrentTrackState();
       await _player.play();
+      _broadcastState();
       debugPrint('play() returned without throwing');
     } catch (e) {
       debugPrint('playSongList error: $e');
@@ -482,6 +509,7 @@ class WaveformAudioHandler extends BaseAudioHandler
 
   Future<void> _seekAndPlay(int index) async {
     try {
+      _sessionActive = true;
       if (_player.processingState == ProcessingState.loading) {
         await _player.processingStateStream
             .firstWhere((s) => s != ProcessingState.loading)
