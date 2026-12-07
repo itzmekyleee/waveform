@@ -13,6 +13,7 @@ import 'services/scanner_service.dart';
 import 'app.dart';
 
 late WaveformAudioHandler audioHandler;
+String? audioServiceInitError;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +60,7 @@ void main() async {
       // Audio service failed to start (e.g. invalid config in debug builds).
       // Surface the error loudly instead of swallowing it, and fall back to a
       // plain handler so playback still works without the media notification.
+      audioServiceInitError = e.toString();
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: e,

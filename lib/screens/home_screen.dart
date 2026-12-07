@@ -9,6 +9,7 @@ import '../providers/color_provider.dart';
 import '../services/storage_service.dart';
 import '../services/audio_handler.dart';
 import '../services/permission_service.dart';
+import '../main.dart' show audioServiceInitError;
 import '../models/song_model.dart';
 import '../widgets/player_bar.dart';
 import '../widgets/song_actions_sheet.dart';
@@ -154,6 +155,15 @@ class _HomeScreenState extends State<HomeScreen>
       // The splash screen already asks once, but a dismissed dialog leaves
       // playback with no media notification. Ask again on the first frame.
       PermissionService().ensureNotificationPermission();
+      final initError = audioServiceInitError;
+      if (initError != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Media notification unavailable: $initError'),
+            duration: const Duration(seconds: 8),
+          ),
+        );
+      }
       _widePlayer = context.read<PlayerProvider>();
       _widePlayer?.addListener(_onWidePlayerChanged);
       if (_isDesktop) {
