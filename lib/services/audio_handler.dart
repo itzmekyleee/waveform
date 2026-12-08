@@ -147,12 +147,6 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   void _broadcastState() {
-    // audio_service (Android) treats a transition to idle as "session ended"
-    // and stops the foreground service. During source loading just_audio can
-    // briefly report idle, which would kill the media notification/lock screen.
-    if (_processingState == AudioProcessingState.idle && _sessionActive) {
-      return;
-    }
     final song = currentSong;
     final isFavorite = song != null && _storage.isFavorite(song.id);
     final controls = <MediaControl>[
@@ -174,13 +168,21 @@ class WaveformAudioHandler extends BaseAudioHandler
           name: 'addToPlaylist',
         ),
     ];
+    // audio_service (Android) treats a transition to idle as "session ended"
+    // and stops the foreground service. During source loading just_audio can
+    // briefly report idle, which would kill the media notification/lock screen.
+    final processingState =
+        (_sessionActive && _processingState == AudioProcessingState.idle)
+            ? AudioProcessingState.loading
+            : _processingState;
+    final playing =
+        _player.playing && processingState != AudioProcessingState.idle;
     playbackState.add(
       PlaybackState(
-        processingState: _processingState,
+        processingState: processingState,
         // Start the foreground service as soon as playback begins, even while
-        // buffering. But never report "playing" while idle, which would create
-        // an invalid session state and can prevent the media notification.
-        playing: _player.playing && _processingState != AudioProcessingState.idle,
+        // buffering. Never report "playing" with an idle processing state.
+        playing: playing,
         controls: controls,
         androidCompactActionIndices: const [0, 1, 2],
         systemActions: const {MediaAction.seek},
@@ -355,6 +357,9 @@ class WaveformAudioHandler extends BaseAudioHandler
     final generation = _loadGeneration;
     index = index.clamp(0, _queue.length - 1);
     _currentIndex = index;
+    // Publish immediately so Android starts/updates the media session before
+    // source loading completes.
+    _syncCurrentTrackState();
 
     Duration? initialPosition;
     if (_queue[index].id == _storage.lastTrackId) {
