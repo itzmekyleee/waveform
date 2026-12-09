@@ -13,7 +13,8 @@ dependencies:
   phosphor_icons: ^3.0.1
 
   just_audio: ^0.9.43
-  audio_service: ^0.18.17
+  audio_service:
+    path: packages/audio_service
   on_audio_query: ^2.9.0
   permission_handler: ^11.4.0
   hive: ^2.2.3
