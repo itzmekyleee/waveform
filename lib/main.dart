@@ -43,7 +43,7 @@ void main() async {
       audioHandler = await AudioService.init<WaveformAudioHandler>(
         builder: () => WaveformAudioHandler(storage),
         config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.waveform.audio',
+          androidNotificationChannelId: 'com.waveform.audio.playback',
           androidNotificationChannelName: 'Waveform Music',
           androidNotificationChannelDescription:
               'Playback controls and current track',
