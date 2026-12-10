@@ -351,9 +351,9 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   Future<void> _loadQueueAndPlay(int index,
-      {bool useFilePaths = false}) async {
+      {bool useFilePaths = false, bool autoPlay = true}) async {
     if (_queue.isEmpty) return;
-    _sessionActive = true;
+    _sessionActive = autoPlay || _sessionActive;
     final generation = _loadGeneration;
     index = index.clamp(0, _queue.length - 1);
     _currentIndex = index;
@@ -396,15 +396,22 @@ class WaveformAudioHandler extends BaseAudioHandler
       await _storage.setLastQueue(_queue.map((s) => s.id).toList());
 
       _syncCurrentTrackState();
-      await _player.play();
+      if (autoPlay) {
+        await _player.play();
+      } else {
+        // Ensure restored session stays paused without creating an active
+        // foreground media notification.
+        _sessionActive = false;
+        _broadcastState();
+      }
       _broadcastState();
-      debugPrint('play() returned without throwing');
+      debugPrint(autoPlay ? 'play() returned without throwing' : 'restored session (paused)');
     } catch (e) {
       debugPrint('playSongList error: $e');
       if (generation != _loadGeneration) return;
       if (!useFilePaths && _queue.isNotEmpty) {
         debugPrint('Retrying queue with raw file paths...');
-        await _loadQueueAndPlay(index, useFilePaths: true);
+        await _loadQueueAndPlay(index, useFilePaths: true, autoPlay: autoPlay);
       }
     }
   }
@@ -534,6 +541,27 @@ class WaveformAudioHandler extends BaseAudioHandler
     if (currentSong != null) {
       _storage.setLastPosition(_player.position.inMilliseconds);
     }
+  }
+
+  Future<void> restoreLastSession() async {
+    if (_queue.isNotEmpty || currentSong != null) return;
+    final ids = _storage.lastQueue;
+    if (ids.isEmpty) return;
+    final songs = <Song>[];
+    for (final id in ids) {
+      final song = _storage.getSong(id);
+      if (song != null) songs.add(song);
+    }
+    if (songs.isEmpty) return;
+
+    var index = songs.indexWhere((s) => s.id == _storage.lastTrackId);
+    if (index < 0) index = 0;
+
+    _queue = songs;
+    _currentIndex = index;
+    _loadGeneration++;
+    _updateQueue();
+    await _loadQueueAndPlay(index, autoPlay: false);
   }
 }
 

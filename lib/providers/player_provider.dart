@@ -27,6 +27,7 @@ class PlayerProvider extends ChangeNotifier {
   StreamSubscription? _playingSub;
   StreamSubscription? _durationSub;
   StreamSubscription? _queueSub;
+  DateTime? _lastPositionSave;
 
   PlayerProvider(this._audioHandler, this._storage, [this._library]) {
     _init();
@@ -68,10 +69,20 @@ class PlayerProvider extends ChangeNotifier {
 
     _positionSub = _audioHandler.player.positionStream.listen((pos) {
       _position = pos;
+      final now = DateTime.now();
+      if (_isPlaying &&
+          (_lastPositionSave == null ||
+              now.difference(_lastPositionSave!).inSeconds >= 5)) {
+        _lastPositionSave = now;
+        _audioHandler.updateLastPosition();
+      }
     });
 
     _playingSub = _audioHandler.player.playingStream.listen((playing) {
       _isPlaying = playing;
+      if (!playing) {
+        _audioHandler.updateLastPosition();
+      }
       notifyListeners();
     });
 
@@ -109,6 +120,17 @@ class PlayerProvider extends ChangeNotifier {
         }
       }
     });
+
+    unawaited(_restoreLastSession());
+  }
+
+  Future<void> _restoreLastSession() async {
+    try {
+      await _audioHandler.restoreLastSession();
+      _syncFromAudioHandler();
+    } catch (_) {
+      // Ignore restore failures; a fresh session still works.
+    }
   }
 
   Song? get currentSong => _currentSong;
@@ -131,6 +153,7 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> pause() async {
+    _audioHandler.updateLastPosition();
     await _audioHandler.pause();
   }
 
