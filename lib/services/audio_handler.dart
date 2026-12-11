@@ -397,7 +397,7 @@ class WaveformAudioHandler extends BaseAudioHandler
 
       _syncCurrentTrackState();
       if (autoPlay) {
-        await _player.play();
+        await play();
       } else {
         // Ensure restored session stays paused without creating an active
         // foreground media notification.
@@ -531,7 +531,7 @@ class WaveformAudioHandler extends BaseAudioHandler
             );
       }
       await _player.seek(Duration.zero, index: index);
-      await _player.play();
+      await play();
     } catch (e) {
       debugPrint('skip error: $e');
     }
