@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
@@ -53,6 +54,12 @@ class _SongsScreenState extends State<SongsScreen> {
       );
     }
 
+    final showRecent = library.searchQuery.isEmpty;
+    final recentSongs = showRecent
+        ? context.watch<PlaylistProvider>().getRecentlyPlayed().take(10).toList()
+        : const <Song>[];
+    final hasRecent = recentSongs.isNotEmpty;
+
     return Column(
       children: [
         if (library.isScanning)
@@ -72,14 +79,25 @@ class _SongsScreenState extends State<SongsScreen> {
                 onRefresh: () => library.scanLibrary(),
                 child: ListView.builder(
                   padding: const EdgeInsets.only(bottom: 60, top: 2),
-                  itemCount: songs.length,
+                  itemCount: songs.length + (hasRecent ? 1 : 0),
                   itemBuilder: (context, index) {
-                    final song = songs[index];
+                    if (hasRecent && index == 0) {
+                      return _RecentPlayedSection(
+                        songs: recentSongs,
+                        onPlay: (song, list) async {
+                          final start = list.indexWhere((s) => s.id == song.id);
+                          await player.playSongList(list, startIndex: start < 0 ? 0 : start);
+                          if (context.mounted) openNowPlaying(context);
+                        },
+                      );
+                    }
+                    final songIndex = hasRecent ? index - 1 : index;
+                    final song = songs[songIndex];
                     final isPlaying = currentSongId == song.id;
                     return TweenAnimationBuilder<double>(
                       key: ValueKey('anim_${song.id}'),
                       tween: Tween(begin: 0.0, end: 1.0),
-                      duration: Duration(milliseconds: 300 + (index % 20) * 30),
+                      duration: Duration(milliseconds: 300 + (songIndex % 20) * 30),
                       curve: Curves.easeOutCubic,
                       builder: (context, value, child) {
                         return Opacity(
@@ -92,10 +110,10 @@ class _SongsScreenState extends State<SongsScreen> {
                       },
                       child: SongTile(
                         song: song,
-                        index: index + 1,
+                        index: songIndex + 1,
                         isPlaying: isPlaying,
                         onTap: () async {
-                          await player.playSongList(songs, startIndex: index);
+                          await player.playSongList(songs, startIndex: songIndex);
                           if (context.mounted) {
                             openNowPlaying(context);
                           }
@@ -198,6 +216,76 @@ class _SongsScreenState extends State<SongsScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RecentPlayedSection extends StatelessWidget {
+  final List<Song> songs;
+  final Future<void> Function(Song song, List<Song> list) onPlay;
+
+  const _RecentPlayedSection({required this.songs, required this.onPlay});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: Text(
+              'Recently played',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 132,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: songs.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final song = songs[index];
+                return GestureDetector(
+                  onTap: () => onPlay(song, songs),
+                  child: SizedBox(
+                    width: 96,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AlbumArtWidget(
+                          albumId: song.albumId,
+                          title: song.displayTitle,
+                          artist: song.displayArtist,
+                          filePath: song.filePath,
+                          contentUri: song.contentUri,
+                          size: 96,
+                          borderRadius: 14,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          song.displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
