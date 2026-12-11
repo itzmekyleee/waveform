@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:audio_service/audio_service.dart';
 import '../providers/theme_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../models/song_model.dart';
 import '../services/audio_handler.dart';
+import '../services/permission_service.dart';
+import '../main.dart' show audioServiceInitError;
 import '../theme/glass_theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/song_tile.dart';
@@ -255,6 +258,36 @@ class SettingsScreen extends StatelessWidget {
                     onTap: null,
                   ),
                 ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          _buildSectionHeader(context, 'Diagnostics'),
+          const SizedBox(height: 4),
+          GlassPanel(
+            borderRadius: 16,
+            padding: EdgeInsets.zero,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: _buildIosTile(
+                context: context,
+                icon: Icons.bug_report_rounded,
+                iconColor: Colors.amber,
+                title: 'Playback diagnostics',
+                subtitle: 'Notification, session, and playback state',
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const _PlaybackDiagnosticsDialog(),
+                  );
+                },
               ),
             ),
           ),
@@ -603,6 +636,135 @@ class _SongListScreen extends StatelessWidget {
                 );
               },
             ),
+    );
+  }
+}
+
+class _PlaybackDiagnosticsDialog extends StatelessWidget {
+  const _PlaybackDiagnosticsDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.read<PlayerProvider>();
+    final handler = player.audioHandler;
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      title: const Text('Playback diagnostics'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _diagRow(
+                context,
+                'Audio service init',
+                audioServiceInitError ?? 'ok',
+                isError: audioServiceInitError != null,
+              ),
+              FutureBuilder<bool>(
+                future: PermissionService().checkNotificationPermission(),
+                builder: (context, snapshot) {
+                  final value = snapshot.hasData
+                      ? (snapshot.data! ? 'granted' : 'not granted')
+                      : 'checking...';
+                  return _diagRow(
+                    context,
+                    'Notification permission',
+                    value,
+                    isError: snapshot.hasData && snapshot.data == false,
+                  );
+                },
+              ),
+              _diagRow(context, 'Notification channel', 'com.waveform.audio.playback'),
+              const SizedBox(height: 8),
+              StreamBuilder<MediaItem?>(
+                stream: handler.mediaItem,
+                builder: (context, snapshot) {
+                  final item = snapshot.data;
+                  return _diagRow(
+                    context,
+                    'Current media item',
+                    item == null ? 'none' : '${item.title} — ${item.artist ?? ''}',
+                  );
+                },
+              ),
+              StreamBuilder<PlaybackState>(
+                stream: handler.playbackState,
+                builder: (context, snapshot) {
+                  final state = snapshot.data;
+                  if (state == null) {
+                    return _diagRow(context, 'Playback state', 'no state yet');
+                  }
+                  final controls = state.controls.map((c) => c.label).join(', ');
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _diagRow(context, 'Playing', '${state.playing}'),
+                      _diagRow(context, 'Processing', state.processingState.name),
+                      _diagRow(context, 'Queue index', '${state.queueIndex}'),
+                      _diagRow(context, 'Position', '${state.updatePosition.inSeconds}s'),
+                      _diagRow(context, 'Controls', controls.isEmpty ? 'none' : controls),
+                      _diagRow(
+                        context,
+                        'Compact actions',
+                        state.androidCompactActionIndices?.join(', ') ?? 'default',
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'If permission is granted but no notification appears on MIUI/Xiaomi, also check: lock screen notifications, battery = No restrictions, and Autostart.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+
+  Widget _diagRow(BuildContext context, String label, String value,
+      {bool isError = false}) {
+    final theme = Theme.of(context);
+    final color = isError ? theme.colorScheme.error : theme.colorScheme.onSurface;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 150,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(fontSize: 12, color: color),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

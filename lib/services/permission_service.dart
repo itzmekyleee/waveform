@@ -50,6 +50,12 @@ class PermissionService {
     return status.isGranted || status.isLimited;
   }
 
+  Future<bool> checkNotificationPermission() async {
+    if (!Platform.isAndroid) return true;
+    final status = await Permission.notification.status;
+    return status.isGranted || status.isLimited;
+  }
+
   Future<bool> isNotificationDenied() async {
     if (!Platform.isAndroid) return false;
     final status = await Permission.notification.status;
