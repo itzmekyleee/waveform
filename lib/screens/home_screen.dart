@@ -180,7 +180,9 @@ class _HomeScreenState extends State<HomeScreen>
         _keyboardFocus.requestFocus();
       }
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      context.read<PlayerProvider>().savePlaybackPosition();
       FocusManager.instance.primaryFocus?.unfocus();
     }
   }

@@ -157,6 +157,10 @@ class PlayerProvider extends ChangeNotifier {
     await _audioHandler.pause();
   }
 
+  void savePlaybackPosition() {
+    _audioHandler.updateLastPosition();
+  }
+
   Future<void> togglePlayPause() async {
     if (_isPlaying) {
       await pause();

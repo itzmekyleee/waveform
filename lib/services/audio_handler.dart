@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -209,6 +210,7 @@ class WaveformAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> stop() async {
+    updateLastPosition();
     _sessionActive = false;
     await _player.stop();
     // Publish the idle state so Android can release the media session cleanly.
@@ -550,7 +552,19 @@ class WaveformAudioHandler extends BaseAudioHandler
     final songs = <Song>[];
     for (final id in ids) {
       final song = _storage.getSong(id);
-      if (song != null) songs.add(song);
+      if (song == null) continue;
+      final path = song.filePath.trim();
+      if (path.isNotEmpty &&
+          !path.startsWith('content://') &&
+          !path.startsWith('http://') &&
+          !path.startsWith('https://')) {
+        try {
+          if (!File(path).existsSync()) continue;
+        } catch (_) {
+          // If existence check fails, keep the song and let playback decide.
+        }
+      }
+      songs.add(song);
     }
     if (songs.isEmpty) return;
 
