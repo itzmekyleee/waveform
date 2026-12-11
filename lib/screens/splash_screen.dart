@@ -32,6 +32,7 @@ class _SplashScreenState extends State<SplashScreen>
   late Animation<double> _scaleUp;
   late Animation<double> _titleFade;
   late Animation<double> _subtitleFade;
+  late Animation<double> _titleSlide;
   late final TickerFuture _introFuture;
   String? _error;
 
@@ -41,27 +42,33 @@ class _SplashScreenState extends State<SplashScreen>
     _activeCount++;
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 1200),
     );
     _fadeIn = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: const Interval(0, 0.5)),
+      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 0.45, curve: Curves.easeOut)),
     );
-    _scaleUp = Tween<double>(begin: 0.6, end: 1.0).animate(
+    _scaleUp = Tween<double>(begin: 0.72, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0, 0.55, curve: Curves.easeOutBack),
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
       ),
     );
     _titleFade = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.3, 0.65, curve: Curves.easeOut),
+        curve: const Interval(0.28, 0.68, curve: Curves.easeOut),
+      ),
+    );
+    _titleSlide = Tween<double>(begin: 14.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.28, 0.72, curve: Curves.easeOutCubic),
       ),
     );
     _subtitleFade = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.45, 0.8, curve: Curves.easeOut),
+        curve: const Interval(0.42, 0.82, curve: Curves.easeOut),
       ),
     );
     _introFuture = _controller.forward();
@@ -125,19 +132,21 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final secondary = theme.colorScheme.secondary;
 
     return Scaffold(
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: [
-              const Color(0xFF0D1117),
-              const Color(0xFF161B22),
-              theme.colorScheme.primary.withValues(alpha: 0.3),
+              Color(0xFF0A1018),
+              Color(0xFF101722),
+              Color(0xFF0D121A),
             ],
           ),
         ),
@@ -145,78 +154,159 @@ class _SplashScreenState extends State<SplashScreen>
           fit: StackFit.expand,
           children: [
             AuroraBackground(
-              colors: [
-                theme.colorScheme.primary,
-                theme.colorScheme.secondary,
-                theme.colorScheme.surface,
-              ],
-              opacity: 0.4,
+              colors: [primary, secondary, theme.colorScheme.surface],
+              opacity: 0.32,
+            ),
+            // Soft top glow behind the logo area.
+            Positioned(
+              top: -80,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    width: 320,
+                    height: 320,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          primary.withValues(alpha: 0.22),
+                          primary.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
             AnimatedBuilder(
               animation: _controller,
               builder: (context, _) {
-                return Opacity(
-                  opacity: _fadeIn.value,
-                  child: Transform.scale(
-                    scale: _scaleUp.value,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Image.asset(
-                          'assets/icons/waveform-official.png',
-                          width: 128,
-                          height: 128,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => Icon(
-                            Icons.graphic_eq_rounded,
-                            size: 128,
-                            color: theme.colorScheme.primary.withValues(alpha: 0.95),
-                          ),
+                return SafeArea(
+                  child: Center(
+                    child: Opacity(
+                      opacity: _fadeIn.value,
+                      child: Transform.scale(
+                        scale: _scaleUp.value,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 156,
+                              height: 156,
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: theme.colorScheme.surface.withValues(alpha: 0.28),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: primary.withValues(alpha: 0.28),
+                                    blurRadius: 48,
+                                    spreadRadius: 2,
+                                  ),
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.25),
+                                    blurRadius: 24,
+                                    offset: const Offset(0, 10),
+                                  ),
+                                ],
+                              ),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      primary.withValues(alpha: 0.16),
+                                      secondary.withValues(alpha: 0.08),
+                                    ],
+                                  ),
+                                ),
+                                padding: const EdgeInsets.all(14),
+                                child: Image.asset(
+                                  'assets/icons/waveform-official.png',
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    Icons.graphic_eq_rounded,
+                                    size: 72,
+                                    color: primary.withValues(alpha: 0.95),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 28),
+                            Transform.translate(
+                              offset: Offset(0, _titleSlide.value),
+                              child: Opacity(
+                                opacity: _titleFade.value,
+                                child: ShaderMask(
+                                  shaderCallback: (bounds) => LinearGradient(
+                                    colors: [
+                                      Colors.white,
+                                      primary.withValues(alpha: 0.92),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ).createShader(bounds),
+                                  blendMode: BlendMode.srcIn,
+                                  child: const Text(
+                                    'Waveform',
+                                    style: TextStyle(
+                                      fontSize: 40,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.8,
+                                      height: 1.0,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Opacity(
+                              opacity: _subtitleFade.value,
+                              child: Text(
+                                'Your music, your way',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.88),
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 40),
+                            Opacity(
+                              opacity: _subtitleFade.value,
+                              child: _error != null
+                                  ? Text(
+                                      'Setup error — opening app...',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                                      ),
+                                    )
+                                  : SizedBox(
+                                      width: 112,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(999),
+                                        child: LinearProgressIndicator(
+                                          minHeight: 3,
+                                          backgroundColor: Colors.white.withValues(alpha: 0.08),
+                                          valueColor: AlwaysStoppedAnimation<Color>(
+                                            primary.withValues(alpha: 0.85),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 24),
-                        Opacity(
-                          opacity: _titleFade.value,
-                          child: Text(
-                            'Waveform',
-                            style: TextStyle(
-                              fontSize: 36,
-                              fontWeight: FontWeight.w700,
-                              color: theme.colorScheme.onSurface,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Opacity(
-                          opacity: _subtitleFade.value,
-                          child: Text(
-                            'Your music, your way',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w400,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 48),
-                        if (_error != null)
-                          Text(
-                            'Setup error — opening app...',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                            ),
-                          )
-                        else
-                          SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: theme.colorScheme.primary.withValues(alpha: 0.7),
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 );
