@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release builds shrink resources. audio_service resolves its notification and
+  media-session icons by name at runtime (Resources.getIdentifier), so the
+  shrinker cannot see the references and strips them. Without these icons the
+  media notification renders with no artwork/controls (and on some OEM shades
+  the notification is dropped entirely).
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/audio_service_*,@drawable/ic_notification*" />

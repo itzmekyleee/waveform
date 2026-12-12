@@ -229,6 +229,20 @@ class WaveformAudioHandler extends BaseAudioHandler
     await super.stop();
   }
 
+  /// Called by Android when the user swipes the app out of Recents.
+  ///
+  /// The foreground media service survives the task being removed, so without
+  /// this the player keeps running in the background and reopening the app
+  /// attaches back to an already-playing session. Save the position and pause
+  /// so a reopened app always starts paused.
+  @override
+  Future<void> onTaskRemoved() async {
+    updateLastPosition();
+    if (_player.playing) {
+      await _player.pause();
+    }
+  }
+
   @override
   Future<void> seek(Duration position) => _player.seek(position);
 
