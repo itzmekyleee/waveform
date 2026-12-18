@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../providers/theme_provider.dart';
+
+import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
-import '../../models/song_model.dart';
+import '../../providers/theme_provider.dart';
 import '../../services/audio_handler.dart';
 import '../../services/storage_service.dart';
-import '../../theme/glass_theme.dart';
 import '../../theme/tokens.dart';
-import '../../widgets/song_tile.dart';
+import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
+import '../../widgets/playback_diagnostics_dialog.dart';
+import '../../widgets/song_tile.dart';
 import '../now_playing_screen.dart';
 
 class SettingsTab extends StatefulWidget {
@@ -34,12 +36,12 @@ class _SettingsTabState extends State<SettingsTab>
     super.initState();
     _stagger = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 720),
     );
 
     _fadeAnims = List.generate(_sectionCount, (i) {
-      final start = (i * 0.12).clamp(0.0, 1.0);
-      final end = (start + 0.4).clamp(0.0, 1.0);
+      final start = (i * 0.1).clamp(0.0, 1.0);
+      final end = (start + 0.45).clamp(0.0, 1.0);
       return CurvedAnimation(
         parent: _stagger,
         curve: Interval(start, end, curve: Curves.easeOutCubic),
@@ -47,10 +49,10 @@ class _SettingsTabState extends State<SettingsTab>
     });
 
     _slideAnims = List.generate(_sectionCount, (i) {
-      final start = (i * 0.12).clamp(0.0, 1.0);
-      final end = (start + 0.4).clamp(0.0, 1.0);
+      final start = (i * 0.1).clamp(0.0, 1.0);
+      final end = (start + 0.45).clamp(0.0, 1.0);
       return Tween<Offset>(
-        begin: const Offset(0, 0.06),
+        begin: const Offset(0, 0.05),
         end: Offset.zero,
       ).animate(
         CurvedAnimation(
@@ -60,9 +62,13 @@ class _SettingsTabState extends State<SettingsTab>
       );
     });
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _stagger.forward();
-    });
+    if (AppHelpers.reduceMotion) {
+      _stagger.value = 1.0;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _stagger.forward();
+      });
+    }
   }
 
   @override
@@ -74,262 +80,250 @@ class _SettingsTabState extends State<SettingsTab>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final themeProvider = context.watch<ThemeProvider>();
+    final library = context.watch<LibraryProvider>();
     final player = context.read<PlayerProvider>();
+    final storage = context.read<StorageService>();
     final isShuffle = context.select<PlayerProvider, bool>((p) => p.isShuffle);
     final repeatMode = context.select<PlayerProvider, AudioRepeatMode>(
       (p) => p.repeatMode,
     );
-    final library = context.read<LibraryProvider>();
-    final storage = context.read<StorageService>();
     final isDark = theme.brightness == Brightness.dark;
+    final isScanning = library.isScanning;
 
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 90),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: Row(
-            children: [
-              Text(
-                'Settings',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
+        _buildAnimatedSection(
+          index: 0,
+          label: 'Appearance',
+          children: [
+            _ThemeSelector(
+              selected: themeProvider.themeMode,
+              onSelected: (mode) {
+                HapticFeedback.lightImpact();
+                themeProvider.setThemeMode(mode);
+              },
+            ),
+          ],
         ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
-            children: [
-              _buildAnimatedSection(
-                index: 0,
-                theme: theme,
-                label: 'Appearance',
-                children: [
-                  _buildThemeSelector(context, themeProvider, isDark),
-                ],
+        const SizedBox(height: 26),
+
+        _buildAnimatedSection(
+          index: 1,
+          label: 'Playback',
+          children: [
+            _SettingsTile(
+              icon: Icons.shuffle_rounded,
+              iconColor: isShuffle
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+              title: 'Shuffle',
+              subtitle: 'Randomize playback order',
+              trailing: _IOSSwitch(
+                value: isShuffle,
+                onChanged: (_) {
+                  HapticFeedback.lightImpact();
+                  player.toggleShuffle();
+                },
               ),
-              const SizedBox(height: 24),
-              _buildAnimatedSection(
-                index: 1,
-                theme: theme,
-                label: 'Playback',
-                children: [
-                  _buildIosTile(
-                    icon: Icons.shuffle_rounded,
-                    iconColor: isShuffle ? theme.colorScheme.primary : null,
-                    title: 'Shuffle',
-                    subtitle: 'Randomize playback order',
-                    trailing: _IOSSwitch(
-                      value: isShuffle,
-                      onChanged: (_) {
-                        HapticFeedback.lightImpact();
-                        player.toggleShuffle();
-                      },
-                    ),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      player.toggleShuffle();
-                    },
-                  ),
-                  _buildIosDivider(),
-                  _buildIosTile(
-                    icon: repeatMode != AudioRepeatMode.off
-                        ? (repeatMode == AudioRepeatMode.one
-                            ? Icons.repeat_one_rounded
-                            : Icons.repeat_rounded)
-                        : Icons.repeat_rounded,
-                    iconColor: repeatMode != AudioRepeatMode.off
-                        ? theme.colorScheme.primary
-                        : null,
-                    title: 'Repeat',
-                    subtitle: 'Mode: ${repeatMode.name}',
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      player.cycleRepeat();
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _buildAnimatedSection(
-                index: 2,
-                theme: theme,
-                label: 'Library',
-                children: [
-                  _buildIosTile(
-                    icon: Icons.refresh_rounded,
-                    iconColor: theme.colorScheme.primary,
-                    title: 'Rescan Library',
-                    subtitle: '${library.allSongs.length} songs found',
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    onTap: () async {
+              onTap: () {
+                HapticFeedback.lightImpact();
+                player.toggleShuffle();
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: repeatMode == AudioRepeatMode.one
+                  ? Icons.repeat_one_rounded
+                  : Icons.repeat_rounded,
+              iconColor: repeatMode != AudioRepeatMode.off
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+              title: 'Repeat',
+              subtitle: switch (repeatMode) {
+                AudioRepeatMode.off => 'Play through the queue once',
+                AudioRepeatMode.all => 'Loop the whole queue',
+                AudioRepeatMode.one => 'Loop the current track',
+              },
+              trailing: _RepeatPill(mode: repeatMode),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                player.cycleRepeat();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+
+        _buildAnimatedSection(
+          index: 2,
+          label: 'Library',
+          children: [
+            _SettingsTile(
+              icon: Icons.refresh_rounded,
+              iconColor: scheme.primary,
+              title: 'Rescan Library',
+              subtitle: isScanning
+                  ? 'Scanning your device...'
+                  : '${library.allSongs.length} songs in your library',
+              trailing: isScanning
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: scheme.primary,
+                        backgroundColor: scheme.primary.withValues(alpha: 0.16),
+                      ),
+                    )
+                  : _Chevron(color: scheme.onSurfaceVariant),
+              onTap: isScanning
+                  ? null
+                  : () async {
                       HapticFeedback.mediumImpact();
                       await library.scanLibrary();
-                      if (context.mounted) {
-                        showAppToast(
-                          context,
-                          'Found ${library.allSongs.length} songs',
-                          icon: Icons.check_rounded,
-                          severity: ToastSeverity.success,
-                        );
-                      }
-                    },
-                  ),
-                  _buildIosDivider(),
-                  _buildIosTile(
-                    icon: Icons.history_rounded,
-                    iconColor: Colors.teal,
-                    title: 'Recently Played',
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      final recent = context
-                          .read<PlaylistProvider>()
-                          .getRecentlyPlayed();
-                      Navigator.of(context).push(
-                        PageRouteBuilder(
-                          transitionDuration: AppDuration.page,
-                          reverseTransitionDuration: AppDuration.page,
-                           pageBuilder: (_, a, b) => _SongListScreen(
-                            title: 'Recently Played',
-                            songs: recent,
-                          ),
-                          transitionsBuilder: (_, anim, c, child) {
-                            return FadeTransition(
-                              opacity: CurvedAnimation(
-                                parent: anim,
-                                curve: Curves.easeOutCubic,
-                              ),
-                              child: SlideTransition(
-                                position: Tween<Offset>(
-                                  begin: const Offset(0, 0.04),
-                                  end: Offset.zero,
-                                ).animate(CurvedAnimation(
-                                  parent: anim,
-                                  curve: Curves.easeOutCubic,
-                                )),
-                                child: child,
-                              ),
-                            );
-                          },
-                        ),
+                      if (!context.mounted) return;
+                      showAppToast(
+                        context,
+                        'Found ${library.allSongs.length} songs',
+                        icon: Icons.check_rounded,
+                        severity: ToastSeverity.success,
                       );
                     },
-                  ),
-                  _buildIosDivider(),
-                  _buildIosTile(
-                    icon: Icons.trending_up_rounded,
-                    iconColor: Colors.orange,
-                    title: 'Most Played',
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      final mostPlayed = context
-                          .read<PlaylistProvider>()
-                          .getMostPlayed();
-                      Navigator.of(context).push(
-                        PageRouteBuilder(
-                          transitionDuration: AppDuration.page,
-                          reverseTransitionDuration: AppDuration.page,
-                           pageBuilder: (_, a, b) => _SongListScreen(
-                            title: 'Most Played',
-                            songs: mostPlayed,
-                          ),
-                          transitionsBuilder: (_, anim, c, child) {
-                            return FadeTransition(
-                              opacity: CurvedAnimation(
-                                parent: anim,
-                                curve: Curves.easeOutCubic,
-                              ),
-                              child: SlideTransition(
-                                position: Tween<Offset>(
-                                  begin: const Offset(0, 0.04),
-                                  end: Offset.zero,
-                                ).animate(CurvedAnimation(
-                                  parent: anim,
-                                  curve: Curves.easeOutCubic,
-                                )),
-                                child: child,
-                              ),
-                            );
-                          },
-                        ),
-                      );
-                    },
-                  ),
-                ],
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.history_rounded,
+              iconColor: const Color(0xFF5BB8A6),
+              title: 'Recently Played',
+              subtitle: 'Pick up where you left off',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                final recent = context
+                    .read<PlaylistProvider>()
+                    .getRecentlyPlayed();
+                _openSongList(context, 'Recently Played', recent);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.trending_up_rounded,
+              iconColor: const Color(0xFFE0C25A),
+              title: 'Most Played',
+              subtitle: 'Your top tracks by play count',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                final mostPlayed = context
+                    .read<PlaylistProvider>()
+                    .getMostPlayed();
+                _openSongList(context, 'Most Played', mostPlayed);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+
+        _buildAnimatedSection(
+          index: 3,
+          label: 'Now Playing',
+          children: [
+            _SettingsTile(
+              icon: Icons.queue_music_rounded,
+              iconColor: scheme.primary,
+              title: 'Show Queue Sidebar',
+              subtitle: 'Up next queue on wide screens',
+              trailing: _IOSSwitch(
+                value: storage.showQueueSidebar,
+                onChanged: (v) {
+                  HapticFeedback.lightImpact();
+                  storage.setShowQueueSidebar(v);
+                  setState(() {});
+                },
               ),
-              const SizedBox(height: 24),
-              _buildAnimatedSection(
-                index: 3,
-                theme: theme,
-                label: 'Now Playing',
-                children: [
-                  _buildNowPlayingSetting(
-                    context,
-                    theme,
-                    storage,
-                    'Show Queue Sidebar',
-                    'Display the up next queue beside the player on wide screens',
-                    Icons.queue_music_rounded,
-                  ),
-                  _buildIosDivider(),
-                  _buildNowPlayingHideNavSetting(
-                    context,
-                    theme,
-                    storage,
-                    'Hide Navigation Sidebar',
-                    'Collapse the navigation sidebar when the player is open',
-                    Icons.view_sidebar_rounded,
-                  ),
-                ],
+              onTap: () {
+                HapticFeedback.lightImpact();
+                storage.setShowQueueSidebar(!storage.showQueueSidebar);
+                setState(() {});
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.view_sidebar_rounded,
+              iconColor: const Color(0xFF9E8FDB),
+              title: 'Hide Navigation Sidebar',
+              subtitle: 'Collapse nav while playing',
+              trailing: _IOSSwitch(
+                value: storage.hideSidebarOnNowPlaying,
+                onChanged: (v) {
+                  HapticFeedback.lightImpact();
+                  storage.setHideSidebarOnNowPlaying(v);
+                  setState(() {});
+                },
               ),
-              const SizedBox(height: 24),
-              _buildAnimatedSection(
-                index: 4,
-                theme: theme,
-                label: 'About',
-                children: [
-                  _buildIosTile(
-                    icon: Icons.graphic_eq_rounded,
-                    iconColor: theme.colorScheme.primary,
-                    title: 'Waveform',
-                    subtitle: 'Version 1.0.0 • Offline Music Player',
-                    trailing: const SizedBox.shrink(),
-                    onTap: null,
-                  ),
-                  _buildIosDivider(),
-                  _buildIosTile(
-                    icon: Icons.privacy_tip_rounded,
-                    iconColor: Colors.indigo,
-                    title: 'Privacy',
-                    subtitle: 'No data ever leaves your device.',
-                    trailing: const SizedBox.shrink(),
-                    onTap: null,
-                  ),
-                ],
+              onTap: () {
+                HapticFeedback.lightImpact();
+                storage.setHideSidebarOnNowPlaying(
+                  !storage.hideSidebarOnNowPlaying,
+                );
+                setState(() {});
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+
+        _buildAnimatedSection(
+          index: 4,
+          label: 'About',
+          children: [
+            _SettingsTile(
+              leading: _BrandMark(color: scheme.primary),
+              title: 'Waveform',
+              subtitle: 'Version 1.0.0 • Offline music player',
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.privacy_tip_rounded,
+              iconColor: const Color(0xFF5BB8A6),
+              title: 'Privacy',
+              subtitle: 'No data ever leaves your device.',
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.monitor_heart_outlined,
+              iconColor: const Color(0xFFE0C25A),
+              title: 'Playback diagnostics',
+              subtitle: 'Notification, session, and playback state',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => const PlaybackDiagnosticsDialog(),
+                );
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: Text(
+            'MADE FOR YOUR LIBRARY',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 2.4,
+              color: scheme.onSurfaceVariant.withValues(
+                alpha: isDark ? 0.38 : 0.5,
               ),
-            ],
+            ),
           ),
         ),
       ],
@@ -338,9 +332,9 @@ class _SettingsTabState extends State<SettingsTab>
 
   Widget _buildAnimatedSection({
     required int index,
-    required ThemeData theme,
     required String label,
     required List<Widget> children,
+    EdgeInsetsGeometry padding = EdgeInsets.zero,
   }) {
     return AnimatedBuilder(
       animation: _stagger,
@@ -352,15 +346,10 @@ class _SettingsTabState extends State<SettingsTab>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildSectionLabel(context, label),
-                const SizedBox(height: 8),
-                GlassPanel(
-                  borderRadius: 16,
-                  padding: EdgeInsets.zero,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Column(children: children),
-                  ),
+                _SectionLabel(label: label),
+                _SettingsCard(
+                  padding: padding,
+                  child: Column(children: children),
                 ),
               ],
             ),
@@ -370,254 +359,577 @@ class _SettingsTabState extends State<SettingsTab>
     );
   }
 
-  Widget _buildSectionLabel(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(
-        title.toUpperCase(),
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          letterSpacing: 0.8,
-        ),
+  void _openSongList(BuildContext context, String title, List<Song> songs) {
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        transitionDuration: AppDuration.page,
+        reverseTransitionDuration: AppDuration.page,
+        pageBuilder: (_, _, _) => _SongListScreen(title: title, songs: songs),
+        transitionsBuilder: (_, anim, _, child) {
+          final curved = CurvedAnimation(
+            parent: anim,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.04),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }
+}
 
-  Widget _buildThemeSelector(
-    BuildContext context,
-    ThemeProvider themeProvider,
-    bool isDark,
-  ) {
-    final theme = Theme.of(context);
-    final modes = [
-      (ThemeMode.system, Icons.brightness_auto_rounded, 'Auto'),
-      (ThemeMode.light, Icons.light_mode_rounded, 'Light'),
-      (ThemeMode.dark, Icons.dark_mode_rounded, 'Dark'),
-    ];
+class _SectionLabel extends StatelessWidget {
+  final String label;
 
+  const _SectionLabel({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.04)
-              : Colors.black.withValues(alpha: 0.03),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.06)
-                : Colors.black.withValues(alpha: 0.05),
-            width: 0.5,
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 11,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
+          const SizedBox(width: 7),
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.1,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  const _SettingsCard({required this.child, this.padding = EdgeInsets.zero});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(18);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF131419) : Colors.white,
+        borderRadius: radius,
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.07)
+              : Colors.black.withValues(alpha: 0.06),
+          width: 0.7,
         ),
-        child: Row(
-          children: modes.map((mode) {
-            final isSelected = themeProvider.themeMode == mode.$1;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  themeProvider.setThemeMode(mode.$1);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    gradient: isSelected
-                        ? LinearGradient(
-                            colors: [
-                              theme.colorScheme.primary,
-                              theme.colorScheme.primary.withValues(alpha: 0.85),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          )
-                        : null,
-                    color: isSelected ? null : Colors.transparent,
-                    borderRadius: BorderRadius.circular(13),
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: theme.colorScheme.primary
-                                  .withValues(alpha: 0.35),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                              spreadRadius: -1,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeOutCubic,
-                        width: isSelected ? 28 : 24,
-                        height: isSelected ? 28 : 24,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          mode.$2,
-                          size: isSelected ? 16 : 15,
-                          color: isSelected
-                              ? Colors.white
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            if (isDark)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.035),
+                          Colors.transparent,
+                        ],
+                        stops: const [0.0, 0.55],
                       ),
-                      const SizedBox(height: 4),
-                      AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 200),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: isSelected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: isSelected
-                              ? Colors.white
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                        child: Text(mode.$3),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            );
-          }).toList(),
+            Padding(padding: padding, child: child),
+          ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildNowPlayingSetting(
-    BuildContext context,
-    ThemeData theme,
-    StorageService storage,
-    String title,
-    String subtitle,
-    IconData icon,
-  ) {
-    return _buildIosTile(
-      icon: icon,
-      iconColor: theme.colorScheme.primary,
-      title: title,
-      subtitle: subtitle,
-      trailing: _IOSSwitch(
-        value: storage.showQueueSidebar,
-        onChanged: (v) {
-          HapticFeedback.lightImpact();
-          storage.setShowQueueSidebar(v);
-          setState(() {});
-        },
-      ),
-      onTap: () {
-        HapticFeedback.lightImpact();
-        storage.setShowQueueSidebar(!storage.showQueueSidebar);
-        setState(() {});
-      },
+class _SettingsDivider extends StatelessWidget {
+  const _SettingsDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Divider(
+      height: 1,
+      thickness: 0.5,
+      indent: 61,
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.07)
+          : Colors.black.withValues(alpha: 0.07),
     );
   }
+}
 
-  Widget _buildNowPlayingHideNavSetting(
-    BuildContext context,
-    ThemeData theme,
-    StorageService storage,
-    String title,
-    String subtitle,
-    IconData icon,
-  ) {
-    return _buildIosTile(
-      icon: icon,
-      iconColor: Colors.teal,
-      title: title,
-      subtitle: subtitle,
-      trailing: _IOSSwitch(
-        value: storage.hideSidebarOnNowPlaying,
-        onChanged: (v) {
-          HapticFeedback.lightImpact();
-          storage.setHideSidebarOnNowPlaying(v);
-          setState(() {});
-        },
-      ),
-      onTap: () {
-        HapticFeedback.lightImpact();
-        storage.setHideSidebarOnNowPlaying(!storage.hideSidebarOnNowPlaying);
-        setState(() {});
-      },
-    );
-  }
+class _SettingsTile extends StatelessWidget {
+  final IconData? icon;
+  final Widget? leading;
+  final Color? iconColor;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
 
-  Widget _buildIosTile({
-    required IconData icon,
-    Color? iconColor,
-    required String title,
-    String? subtitle,
-    Widget? trailing,
-    VoidCallback? onTap,
-  }) {
+  const _SettingsTile({
+    this.icon,
+    this.leading,
+    this.iconColor,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = iconColor ?? theme.colorScheme.onSurfaceVariant;
+
     return _PressableTile(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: (iconColor ?? Colors.grey).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                icon,
-                size: 18,
-                color: iconColor,
-              ),
-            ),
-            const SizedBox(width: 12),
+            leading ?? _IconChip(icon: icon!, color: color),
+            const SizedBox(width: 13),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.1,
+                      color: theme.colorScheme.onSurface,
                     ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
                     Text(
-                      subtitle,
+                      subtitle!,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        height: 1.3,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.82,
+                        ),
                       ),
                     ),
                   ],
                 ],
               ),
             ),
-            ?trailing,
+            if (trailing != null) ...[const SizedBox(width: 12), trailing!],
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildIosDivider() {
-    return Divider(
-      height: 0.5,
-      thickness: 0.5,
-      indent: 60,
-      color: Colors.white.withValues(alpha: 0.06),
+class _IconChip extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+
+  const _IconChip({required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.16 : 0.11),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.24 : 0.18),
+          width: 0.6,
+        ),
+      ),
+      child: Icon(icon, size: 17, color: color),
+    );
+  }
+}
+
+class _BrandMark extends StatelessWidget {
+  final Color color;
+
+  const _BrandMark({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.16 : 0.11),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.24 : 0.18),
+          width: 0.6,
+        ),
+      ),
+      child: Image.asset(
+        'assets/icons/waveform-official.png',
+        width: 22,
+        height: 22,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.graphic_eq_rounded, size: 17, color: color),
+      ),
+    );
+  }
+}
+
+class _Chevron extends StatelessWidget {
+  final Color color;
+
+  const _Chevron({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Icon(
+      Icons.chevron_right_rounded,
+      size: 19,
+      color: color.withValues(alpha: 0.75),
+    );
+  }
+}
+
+class _RepeatPill extends StatelessWidget {
+  final AudioRepeatMode mode;
+
+  const _RepeatPill({required this.mode});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final active = mode != AudioRepeatMode.off;
+    final label = switch (mode) {
+      AudioRepeatMode.off => 'Off',
+      AudioRepeatMode.all => 'All',
+      AudioRepeatMode.one => 'One',
+    };
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: active
+            ? scheme.primary.withValues(alpha: isDark ? 0.16 : 0.12)
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.05)),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: active
+              ? scheme.primary.withValues(alpha: 0.35)
+              : Colors.transparent,
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            mode == AudioRepeatMode.one
+                ? Icons.repeat_one_rounded
+                : Icons.repeat_rounded,
+            size: 14,
+            color: active ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.1,
+              color: active ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeSelector extends StatelessWidget {
+  final ThemeMode selected;
+  final ValueChanged<ThemeMode> onSelected;
+
+  const _ThemeSelector({required this.selected, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    final options = const [
+      (ThemeMode.system, Icons.brightness_auto_rounded, 'Auto'),
+      (ThemeMode.light, Icons.light_mode_rounded, 'Light'),
+      (ThemeMode.dark, Icons.dark_mode_rounded, 'Dark'),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: Row(
+        children: [
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) const SizedBox(width: 9),
+            Expanded(
+              child: _ThemeOption(
+                mode: options[i].$1,
+                icon: options[i].$2,
+                label: options[i].$3,
+                selected: selected == options[i].$1,
+                onTap: () => onSelected(options[i].$1),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeOption extends StatelessWidget {
+  final ThemeMode mode;
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeOption({
+    required this.mode,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return _PressableTile(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.primary.withValues(alpha: isDark ? 0.14 : 0.10)
+              : (isDark
+                    ? Colors.white.withValues(alpha: 0.03)
+                    : Colors.black.withValues(alpha: 0.025)),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.7)
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : Colors.black.withValues(alpha: 0.06)),
+            width: selected ? 1.2 : 0.7,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: scheme.primary.withValues(alpha: 0.22),
+                    blurRadius: 16,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 58,
+                    child: _ThemePreview(mode: mode),
+                  ),
+                ),
+                Positioned(
+                  top: 5,
+                  right: 5,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: selected ? 1 : 0,
+                    child: Container(
+                      width: 17,
+                      height: 17,
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0xFF131419)
+                              : Colors.white,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: 10,
+                        color: scheme.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 13,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? scheme.onSurface
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemePreview extends StatelessWidget {
+  final ThemeMode mode;
+
+  const _ThemePreview({required this.mode});
+
+  static const _lightBg = Color(0xFFF2F2F7);
+  static const _darkBg = Color(0xFF0B0D13);
+  static const _lightInk = Color(0xFF3E5497);
+  static const _darkInk = Color(0xFFA6B8E8);
+  static const _autoInk = Color(0xFF5E76B8);
+  static const _heights = [9.0, 17.0, 26.0, 20.0, 12.0, 9.0];
+
+  @override
+  Widget build(BuildContext context) {
+    final (ink, background) = switch (mode) {
+      ThemeMode.light => (
+        _lightInk,
+        const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFAFAFD), Color(0xFFE7E8EF)],
+          ),
+        ),
+      ),
+      ThemeMode.dark => (
+        _darkInk,
+        const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.25),
+            radius: 1.1,
+            colors: [Color(0xFF1D2538), _darkBg],
+          ),
+        ),
+      ),
+      ThemeMode.system => (
+        _autoInk,
+        const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_lightBg, _lightBg, _darkBg, _darkBg],
+            stops: [0.0, 0.47, 0.53, 1.0],
+          ),
+        ),
+      ),
+    };
+
+    return DecoratedBox(
+      decoration: background,
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            for (var i = 0; i < _heights.length; i++) ...[
+              if (i > 0) const SizedBox(width: 1.7),
+              Container(
+                width: 3.4,
+                height: _heights[i],
+                decoration: BoxDecoration(
+                  color: ink,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -644,9 +956,10 @@ class _PressableTileState extends State<_PressableTile>
       vsync: this,
       duration: const Duration(milliseconds: 100),
     );
-    _scale = Tween<double>(begin: 1, end: 0.98).animate(
-      CurvedAnimation(parent: _press, curve: Curves.easeOutCubic),
-    );
+    _scale = Tween<double>(
+      begin: 1,
+      end: 0.98,
+    ).animate(CurvedAnimation(parent: _press, curve: Curves.easeOutCubic));
   }
 
   @override
@@ -681,46 +994,60 @@ class _IOSSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return GestureDetector(
-      onTap: onChanged != null ? () => onChanged!(!value) : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-        width: 51,
-        height: 31,
-        decoration: BoxDecoration(
-          color: value
-              ? theme.colorScheme.primary
-              : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(15.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
+    return Semantics(
+      toggled: value,
+      child: GestureDetector(
+        onTap: onChanged != null ? () => onChanged!(!value) : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          width: 50,
+          height: 30,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: value
+                ? scheme.primary
+                : (isDark ? const Color(0xFF2B2C31) : const Color(0xFFE3E3E8)),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: value
+                  ? scheme.primary
+                  : (isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.06)),
+              width: 0.6,
             ),
-          ],
-        ),
-        padding: const EdgeInsets.all(2),
-        child: Align(
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
+            boxShadow: value
+                ? [
+                    BoxShadow(
+                      color: scheme.primary.withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
-            width: 27,
-            height: 27,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(13.5),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.15),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
-                ),
-              ],
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 25,
+              height: 25,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -737,14 +1064,47 @@ class _SongListScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final player = context.read<PlayerProvider>();
 
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: songs.isEmpty
-          ? const Center(child: Text('No songs'))
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.queue_music_rounded,
+                      size: 40,
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Nothing here yet',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Play a few songs and this list will fill up.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
           : ListView.builder(
-              padding: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.only(top: 4, bottom: 40),
               itemCount: songs.length,
               itemBuilder: (context, index) {
                 final song = songs[index];
@@ -762,9 +1122,7 @@ class _SongListScreen extends StatelessWidget {
                           '${song.playCount} plays',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         )
                       : null,

@@ -715,7 +715,10 @@ class _HomeScreenState extends State<HomeScreen>
                 child: FadeTransition(opacity: animation, child: child),
               ),
               child: showNowPlaying
-                  ? KeyedSubtree(key: ValueKey(contentKey), child: playerContent)
+                  ? KeyedSubtree(
+                      key: ValueKey(contentKey),
+                      child: playerContent,
+                    )
                   : const SizedBox.shrink(key: ValueKey('playerClosed')),
             ),
           ],
@@ -760,10 +763,7 @@ class _HomeScreenState extends State<HomeScreen>
                     final t = _queueSidebarAnimation.value;
                     return Transform.translate(
                       offset: Offset((1 - t) * queueWidth, 0),
-                      child: Opacity(
-                        opacity: t.clamp(0.0, 1.0),
-                        child: child,
-                      ),
+                      child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),
                     );
                   },
                   child: QueueSidebar(width: queueWidth),
@@ -1111,11 +1111,16 @@ class _HomeScreenState extends State<HomeScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Library',
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+          AnimatedBuilder(
+            animation: _tabController,
+            builder: (context, _) {
+              return Text(
+                _tabController.index == 5 ? 'Settings' : 'Library',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+            },
           ),
           AnimatedBuilder(
             animation: _tabController,
@@ -1187,11 +1192,16 @@ class _HomeScreenState extends State<HomeScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Library',
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+          AnimatedBuilder(
+            animation: _tabController,
+            builder: (context, _) {
+              return Text(
+                _tabController.index == 5 ? 'Settings' : 'Library',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+            },
           ),
           AnimatedBuilder(
             animation: _tabController,
