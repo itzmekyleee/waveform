@@ -6,7 +6,9 @@ import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/album_art.dart';
+import '../../widgets/add_to_playlist_sheet.dart';
 import '../../widgets/song_actions_sheet.dart';
+import '../../widgets/song_sheet_header.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/empty_state.dart';
 import '../now_playing_screen.dart';
@@ -56,7 +58,11 @@ class _SongsScreenState extends State<SongsScreen> {
 
     final showRecent = library.searchQuery.isEmpty;
     final recentSongs = showRecent
-        ? context.watch<PlaylistProvider>().getRecentlyPlayed().take(10).toList()
+        ? context
+              .watch<PlaylistProvider>()
+              .getRecentlyPlayed()
+              .take(10)
+              .toList()
         : const <Song>[];
     final hasRecent = recentSongs.isNotEmpty;
 
@@ -86,7 +92,10 @@ class _SongsScreenState extends State<SongsScreen> {
                         songs: recentSongs,
                         onPlay: (song, list) async {
                           final start = list.indexWhere((s) => s.id == song.id);
-                          await player.playSongList(list, startIndex: start < 0 ? 0 : start);
+                          await player.playSongList(
+                            list,
+                            startIndex: start < 0 ? 0 : start,
+                          );
                           if (context.mounted) openNowPlaying(context);
                         },
                       );
@@ -97,7 +106,9 @@ class _SongsScreenState extends State<SongsScreen> {
                     return TweenAnimationBuilder<double>(
                       key: ValueKey('anim_${song.id}'),
                       tween: Tween(begin: 0.0, end: 1.0),
-                      duration: Duration(milliseconds: 300 + (songIndex % 20) * 30),
+                      duration: Duration(
+                        milliseconds: 300 + (songIndex % 20) * 30,
+                      ),
                       curve: Curves.easeOutCubic,
                       builder: (context, value, child) {
                         return Opacity(
@@ -113,7 +124,10 @@ class _SongsScreenState extends State<SongsScreen> {
                         index: songIndex + 1,
                         isPlaying: isPlaying,
                         onTap: () async {
-                          await player.playSongList(songs, startIndex: songIndex);
+                          await player.playSongList(
+                            songs,
+                            startIndex: songIndex,
+                          );
                           if (context.mounted) {
                             openNowPlaying(context);
                           }
@@ -129,53 +143,7 @@ class _SongsScreenState extends State<SongsScreen> {
                           ),
                           onPressed: () => showSongActionsSheet(
                             context,
-                            header: Padding(
-                              padding: const EdgeInsets.fromLTRB(0, 0, 12, 2),
-                              child: Row(
-                                children: [
-                                  AlbumArtWidget(
-                                    albumId: song.albumId,
-                                    title: song.displayTitle,
-                                    artist: song.displayArtist,
-                                    filePath: song.filePath,
-                                    contentUri: song.contentUri,
-                                    size: 40,
-                                    borderRadius: 10,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          song.displayTitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          song.displayArtist,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                                color: theme
-                                                    .colorScheme
-                                                    .onSurfaceVariant,
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            header: SongSheetHeader(song: song),
                             actions: [
                               (
                                 icon: Icons.skip_next_rounded,
@@ -196,6 +164,12 @@ class _SongsScreenState extends State<SongsScreen> {
                                     );
                                   }
                                 },
+                              ),
+                              (
+                                icon: Icons.playlist_add_rounded,
+                                label: 'Add to Playlist',
+                                onTap: () =>
+                                    showAddToPlaylistSheet(context, song),
                               ),
                               (
                                 icon: Icons.favorite_rounded,

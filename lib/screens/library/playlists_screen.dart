@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../models/song_model.dart';
+
+import '../../models/playlist_model.dart';
 import '../../models/smart_playlist.dart';
+import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
-import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
-import '../../widgets/song_tile.dart';
-import '../../widgets/player_bar.dart';
-import '../../widgets/empty_state.dart';
-import '../../theme/glass_theme.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/app_toast.dart';
+import '../../widgets/playlist_cover.dart';
+import '../../widgets/playlist_dialogs.dart';
+import '../../widgets/pressable_scale.dart';
 import 'playlist_detail_screen.dart';
-import '../now_playing_screen.dart';
 
 class PlaylistsScreen extends StatelessWidget {
   const PlaylistsScreen({super.key});
@@ -19,562 +20,629 @@ class PlaylistsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final playlistProvider = context.watch<PlaylistProvider>();
+    final library = context.watch<LibraryProvider>();
+    final playlists = playlistProvider.playlists;
+    final songById = {for (final s in library.allSongs) s.id: s};
+
+    List<Song> songsFor(Playlist playlist) => [
+      for (final id in playlist.songIds)
+        if (songById[id] != null) songById[id]!,
+    ];
 
     return Column(
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
-            child: GestureDetector(
-              onTap: () => _showCreateSheet(context, playlistProvider),
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      theme.colorScheme.primary,
-                      theme.colorScheme.primary.withValues(alpha: 0.8),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
+        if (playlists.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                _GradientButton(
+                  icon: Icons.add_rounded,
+                  label: 'New playlist',
+                  onTap: () => _createPlaylist(context, playlistProvider),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.add_rounded, size: 18, color: Colors.white),
-                    SizedBox(width: 5),
-                    Text(
-                      'New',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ),
           ),
+        Expanded(
+          child: ReorderableListView.builder(
+            padding: const EdgeInsets.only(bottom: 80),
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            buildDefaultDragHandles: false,
+            onReorderItem: (oldIndex, newIndex) {
+              playlistProvider.reorderPlaylists(oldIndex, newIndex);
+            },
+            proxyDecorator: (child, index, animation) {
+              return AnimatedBuilder(
+                animation: animation,
+                builder: (context, child) {
+                  final t = Curves.easeOutCubic.transform(animation.value);
+                  return Transform.scale(
+                    scale: 1 + 0.02 * t,
+                    child: Material(
+                      color: Colors.transparent,
+                      elevation: 0,
+                      child: child,
+                    ),
+                  );
+                },
+                child: child,
+              );
+            },
+            header: _buildHeader(
+              context,
+              theme,
+              playlistProvider,
+              library,
+              playlists.isNotEmpty,
+            ),
+            footer: playlists.isEmpty
+                ? _EmptyPlaylists(
+                    onCreate: () => _createPlaylist(context, playlistProvider),
+                  )
+                : const SizedBox(height: 8),
+            itemCount: playlists.length,
+            itemBuilder: (context, index) {
+              final playlist = playlists[index];
+              return _buildPlaylistCard(
+                context,
+                theme,
+                playlist,
+                songsFor(playlist),
+                index,
+              );
+            },
+          ),
         ),
-        Expanded(child: _buildBody(theme, playlistProvider, context)),
       ],
     );
   }
 
-  Widget _buildBody(ThemeData theme, PlaylistProvider playlistProvider, BuildContext context) {
-    final playlists = playlistProvider.playlists;
-
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 60),
+  Widget _buildHeader(
+    BuildContext context,
+    ThemeData theme,
+    PlaylistProvider playlistProvider,
+    LibraryProvider library,
+    bool hasPlaylists,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-          child: Text(
-            'Smart Playlists',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
+        const SizedBox(height: 4),
+        _SectionLabel(
+          label: 'Smart mixes',
+          trailing: '${SmartPlaylist.all.length}',
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 122,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: SmartPlaylist.all.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final smart = SmartPlaylist.all[index];
+              return _SmartPlaylistCard(
+                smart: smart,
+                onTap: () {
+                  final songs = playlistProvider.getSmartPlaylistSongs(
+                    smart.type,
+                    library.allSongs,
+                  );
+                  _pushPage(
+                    context,
+                    SmartPlaylistDetailScreen(smart: smart, songs: songs),
+                  );
+                },
+              );
+            },
           ),
         ),
-        ...List.generate(SmartPlaylist.all.length, (index) {
-          final smart = SmartPlaylist.all[index];
-          return _SmartPlaylistTile(smart: smart);
-        }),
-        if (playlists.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Text(
-              'My Playlists',
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
+        const SizedBox(height: 18),
+        if (hasPlaylists) ...[
+          _SectionLabel(label: 'My playlists'),
+          const SizedBox(height: 4),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPlaylistCard(
+    BuildContext context,
+    ThemeData theme,
+    Playlist playlist,
+    List<Song> songs,
+    int index,
+  ) {
+    final isDark = theme.brightness == Brightness.dark;
+    final radius = BorderRadius.circular(18);
+    final total = songs.fold<Duration>(
+      Duration.zero,
+      (sum, song) => sum + song.duration,
+    );
+    final count = songs.length;
+    final meta = count == 0
+        ? 'No songs yet'
+        : '${count == 1 ? '1 song' : '$count songs'} · '
+              '${_formatTotalDuration(total)}';
+
+    return Padding(
+      key: ValueKey(playlist.id),
+      padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF131419) : Colors.white,
+            borderRadius: radius,
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.07)
+                  : Colors.black.withValues(alpha: 0.06),
+              width: 0.7,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.05),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
-          ...List.generate(playlists.length, (index) {
-            final playlist = playlists[index];
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-              child: GlassPanel(
-                key: ValueKey(playlist.id),
-                borderRadius: 14,
-                padding: EdgeInsets.zero,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.only(left: 8, right: 4),
-                  leading: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: LinearGradient(
-                        colors: [
-                          theme.colorScheme.primaryContainer,
-                          theme.colorScheme.secondaryContainer,
-                        ],
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.queue_music_rounded,
-                      color: theme.colorScheme.primary,
-                    ),
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => _pushPage(
+              context,
+              PlaylistDetailScreen(playlistId: playlist.id),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+              child: Row(
+                children: [
+                  PlaylistCover(
+                    songs: songs,
+                    size: 54,
+                    borderRadius: 14,
+                    fallbackGradient: const [
+                      kPlaylistIndigoStart,
+                      kPlaylistIndigoEnd,
+                    ],
                   ),
-                  title: Text(
-                    playlist.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${playlist.songCount} songs',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      ReorderableDragStartListener(
-                        index: index,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 2),
-                          child: Icon(
-                            Icons.drag_handle_rounded,
-                            color: theme.colorScheme.onSurfaceVariant,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          playlist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.15,
+                            color: theme.colorScheme.onSurface,
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.9),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            PlaylistDetailScreen(playlistId: playlist.id),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 10, 6, 10),
+                      child: Icon(
+                        Icons.drag_handle_rounded,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.72,
+                        ),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                ],
               ),
-            );
-          }),
-        ],
-        if (playlists.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 24),
-            child: EmptyState(
-              icon: Icons.queue_music_rounded,
-              title: 'No playlists yet',
-              subtitle:
-                  'Create your first playlist to organize your favorite songs.',
-              actionLabel: 'Create Playlist',
-              onAction: () => _showCreateSheet(context, playlistProvider),
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 
-  void _showCreateSheet(BuildContext context, PlaylistProvider provider) {
-    final controller = TextEditingController();
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+  Future<void> _createPlaylist(
+    BuildContext context,
+    PlaylistProvider provider,
+  ) async {
+    final created = await showCreatePlaylistDialog(context, provider);
+    if (created != null && context.mounted) {
+      showAppToast(
+        context,
+        'Created “${created.name}”',
+        icon: Icons.playlist_add_check_rounded,
+        severity: ToastSeverity.success,
+      );
+    }
+  }
 
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => _CreatePlaylistDialog(
-        controller: controller,
-        isDark: isDark,
-        theme: theme,
-        onCreate: () {
-          if (controller.text.trim().isNotEmpty) {
-            provider.createPlaylist(controller.text.trim());
-            Navigator.pop(ctx);
-          }
+  void _pushPage(BuildContext context, Widget page) {
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        transitionDuration: AppDuration.page,
+        reverseTransitionDuration: AppDuration.page,
+        pageBuilder: (_, _, _) => page,
+        transitionsBuilder: (_, anim, _, child) {
+          final curved = CurvedAnimation(
+            parent: anim,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.04),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
         },
       ),
     );
   }
 }
 
-class _SmartPlaylistTile extends StatelessWidget {
-  final SmartPlaylist smart;
+class _SectionLabel extends StatelessWidget {
+  final String label;
+  final String? trailing;
 
-  const _SmartPlaylistTile({required this.smart});
+  const _SectionLabel({required this.label, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 11,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              label.toUpperCase(),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.1,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.65),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SmartPlaylistCard extends StatelessWidget {
+  final SmartPlaylist smart;
+  final VoidCallback onTap;
+
+  const _SmartPlaylistCard({required this.smart, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final playlistProvider = context.read<PlaylistProvider>();
-    final library = context.read<LibraryProvider>();
+    final isDark = theme.brightness == Brightness.dark;
+    final gradient = smartPlaylistGradient(smart.type);
+    final radius = BorderRadius.circular(18);
 
-    final gradientColors = switch (smart.type) {
-      SmartPlaylistType.recentlyAdded => [
-          const Color(0xFF1A237E),
-          const Color(0xFF283593),
-        ],
-      SmartPlaylistType.mostPlayed => [
-          const Color(0xFFB71C1C),
-          const Color(0xFFC62828),
-        ],
-      SmartPlaylistType.recentlyPlayed => [
-          const Color(0xFF004D40),
-          const Color(0xFF00695C),
-        ],
-      SmartPlaylistType.recentAlbums => [
-          const Color(0xFF4A148C),
-          const Color(0xFF6A1B9A),
-        ],
-      SmartPlaylistType.recentArtists => [
-          const Color(0xFFE65100),
-          const Color(0xFFEF6C00),
-        ],
-    };
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: GlassPanel(
-        borderRadius: 14,
-        padding: EdgeInsets.zero,
-        child: ListTile(
-          contentPadding: const EdgeInsets.only(left: 8, right: 4),
-          leading: Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              gradient: LinearGradient(colors: gradientColors),
+    return PressableScale(
+      onTap: onTap,
+      pressedScale: 0.96,
+      child: Container(
+        width: 138,
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF131419) : Colors.white,
+          borderRadius: radius,
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.07)
+                : Colors.black.withValues(alpha: 0.06),
+            width: 0.7,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
             ),
-            child: Icon(smart.icon, color: Colors.white),
-          ),
-          title: Text(
-            smart.name,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
-            ),
-          ),
-          subtitle: Text(
-            smart.description,
-            style: TextStyle(
-              fontSize: 12,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          trailing: Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          onTap: () {
-            final songs = playlistProvider.getSmartPlaylistSongs(
-              smart.type,
-              library.allSongs,
-            );
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => _SmartPlaylistDetailScreen(
-                  title: smart.name,
-                  songs: songs,
-                ),
-              ),
-            );
-          },
+          ],
         ),
-      ),
-    );
-  }
-}
-
-class _SmartPlaylistDetailScreen extends StatelessWidget {
-  final String title;
-  final List<Song> songs;
-
-  const _SmartPlaylistDetailScreen({
-    required this.title,
-    required this.songs,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        actions: [
-          if (songs.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.playlist_play_rounded),
-              tooltip: 'Play all',
-              onPressed: () {
-                context.read<PlayerProvider>().playSongList(songs, startIndex: 0);
-              },
-            ),
-        ],
-      ),
-      bottomNavigationBar: const SafeArea(child: PlayerBar()),
-      body: songs.isEmpty
-          ? const Center(child: Text('No songs found'))
-          : ListView.builder(
-              padding: const EdgeInsets.only(bottom: 60),
-              itemCount: songs.length,
-              itemBuilder: (context, index) => SongTile(
-                song: songs[index],
-                index: index,
-                isPlaying: false,
-                onTap: () async {
-                  await context
-                      .read<PlayerProvider>()
-                      .playSongList(songs, startIndex: index);
-                  if (context.mounted) {
-                    openNowPlaying(context);
-                  }
-                },
-              ),
-            ),
-    );
-  }
-}
-
-class _CreatePlaylistDialog extends StatefulWidget {
-  final TextEditingController controller;
-  final bool isDark;
-  final ThemeData theme;
-  final VoidCallback onCreate;
-
-  const _CreatePlaylistDialog({
-    required this.controller,
-    required this.isDark,
-    required this.theme,
-    required this.onCreate,
-  });
-
-  @override
-  State<_CreatePlaylistDialog> createState() => _CreatePlaylistDialogState();
-}
-
-class _CreatePlaylistDialogState extends State<_CreatePlaylistDialog>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _stagger;
-  late final Animation<double> _fadeTitle;
-  late final Animation<double> _fadeInput;
-  late final Animation<double> _fadeButtons;
-
-  @override
-  void initState() {
-    super.initState();
-    _stagger = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    );
-    _fadeTitle = CurvedAnimation(
-      parent: _stagger,
-      curve: const Interval(0, 0.4, curve: Curves.easeOutCubic),
-    );
-    _fadeInput = CurvedAnimation(
-      parent: _stagger,
-      curve: const Interval(0.15, 0.55, curve: Curves.easeOutCubic),
-    );
-    _fadeButtons = CurvedAnimation(
-      parent: _stagger,
-      curve: const Interval(0.3, 0.7, curve: Curves.easeOutCubic),
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _stagger.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _stagger.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = widget.theme;
-    final isDark = widget.isDark;
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      child: GestureDetector(
-        onTap: () => Navigator.pop(context),
-        child: Center(
-          child: GestureDetector(
-            onTap: () {},
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 32),
-              constraints: const BoxConstraints(maxWidth: 400),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.2),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FadeTransition(
-                    opacity: _fadeTitle,
-                    child: Text(
-                      'New Playlist',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FadeTransition(
-                    opacity: _fadeInput,
-                    child: Container(
-                      height: 50,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : Colors.black.withValues(alpha: 0.04),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 14),
-                          Icon(
-                            Icons.playlist_play_rounded,
-                            size: 20,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: widget.controller,
-                              autofocus: true,
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: theme.colorScheme.onSurface,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: 'Playlist name',
-                                hintStyle: TextStyle(
-                                  color: theme.colorScheme.onSurfaceVariant
-                                      .withValues(alpha: 0.6),
-                                  fontSize: 15,
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                              ),
-                              textCapitalization: TextCapitalization.words,
-                              onSubmitted: (_) => widget.onCreate(),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FadeTransition(
-                    opacity: _fadeButtons,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => Navigator.pop(context),
-                            child: Container(
-                              height: 46,
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : Colors.black.withValues(alpha: 0.04),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  'Cancel',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: GestureDetector(
-                            onTap: widget.onCreate,
-                            child: Container(
-                              height: 46,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    theme.colorScheme.primary,
-                                    theme.colorScheme.primary.withValues(alpha: 0.8),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: theme.colorScheme.primary
-                                        .withValues(alpha: 0.25),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              child: const Center(
-                                child: Text(
-                                  'Create',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Stack(
+            children: [
+              Positioned(
+                right: -20,
+                top: -24,
+                child: Container(
+                  width: 86,
+                  height: 86,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        gradient.first.withValues(alpha: isDark ? 0.22 : 0.16),
+                        gradient.first.withValues(alpha: 0),
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: gradient,
+                        ),
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: [
+                          BoxShadow(
+                            color: gradient.last.withValues(alpha: 0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Icon(smart.icon, size: 18, color: Colors.white),
+                    ),
+                    const Spacer(),
+                    Text(
+                      smart.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      smart.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        height: 1.28,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.85,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+class _GradientButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool expanded;
+
+  const _GradientButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.expanded = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final button = PressableScale(
+      onTap: onTap,
+      pressedScale: 0.96,
+      child: Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF3D4F8F), Color(0xFF2B3A67)],
+          ),
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF2B3A67).withValues(alpha: 0.35),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return expanded ? SizedBox(width: double.infinity, child: button) : button;
+  }
+}
+
+class _EmptyPlaylists extends StatelessWidget {
+  final VoidCallback onCreate;
+
+  const _EmptyPlaylists({required this.onCreate});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? const [Color(0xFF141A2E), Color(0xFF0B0E18)]
+                : const [Color(0xFFF7F9FF), Color(0xFFE8EDFB)],
+          ),
+          border: Border.all(
+            color: kPlaylistIndigoStart.withValues(alpha: isDark ? 0.18 : 0.2),
+            width: 0.8,
+          ),
+        ),
+        child: Column(
+          children: [
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  width: 100,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        kPlaylistIndigoStart.withValues(
+                          alpha: isDark ? 0.22 : 0.16,
+                        ),
+                        kPlaylistIndigoStart.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  width: 62,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [kPlaylistIndigoStart, kPlaylistIndigoEnd],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: kPlaylistIndigoEnd.withValues(alpha: 0.4),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.queue_music_rounded,
+                    size: 28,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Start a collection',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Group songs into playlists for moods, road trips, and '
+              'everything in between.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 18),
+            _GradientButton(
+              icon: Icons.add_rounded,
+              label: 'New playlist',
+              expanded: true,
+              onTap: onCreate,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _formatTotalDuration(Duration duration) {
+  if (duration.inMinutes < 1) return '${duration.inSeconds}s';
+  final hours = duration.inHours;
+  final minutes = duration.inMinutes.remainder(60);
+  return hours > 0 ? '${hours}h ${minutes}m' : '$minutes min';
 }
