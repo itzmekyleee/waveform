@@ -9,13 +9,12 @@ import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../utils/helpers.dart';
-import '../../widgets/add_to_playlist_sheet.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/player_bar.dart';
 import '../../widgets/playlist_cover.dart';
 import '../../widgets/playlist_dialogs.dart';
+import '../../widgets/song_action_menu.dart';
 import '../../widgets/song_actions_sheet.dart';
-import '../../widgets/song_sheet_header.dart';
 import '../../widgets/song_tile.dart';
 import '../now_playing_screen.dart';
 
@@ -68,7 +67,7 @@ class PlaylistDetailScreen extends StatelessWidget {
       onMore: () =>
           _showPlaylistOptions(context, playlist, playlistProvider, songs),
       onSongMore: (song) =>
-          _showSongActions(context, song, removeFromPlaylistId: playlistId),
+          showSongMenu(context, song, removeFromPlaylistId: playlistId),
       emptyTitle: 'Empty playlist',
       emptySubtitle:
           'Open a song’s menu and choose “Add to Playlist” to bring it here.',
@@ -226,7 +225,7 @@ class SmartPlaylistDetailScreen extends StatelessWidget {
       emptySubtitle: smart.type == SmartPlaylistType.mostPlayed
           ? 'Play a few songs and your top tracks will show up here.'
           : 'Play or add some music and this mix will fill up automatically.',
-      onSongMore: (song) => _showSongActions(context, song),
+      onSongMore: (song) => showSongMenu(context, song),
     );
   }
 }
@@ -899,84 +898,6 @@ class _EmptyTracks extends StatelessWidget {
       ),
     );
   }
-}
-
-void _showSongActions(
-  BuildContext context,
-  Song song, {
-  String? removeFromPlaylistId,
-}) {
-  final playlistProvider = context.read<PlaylistProvider>();
-  final player = context.read<PlayerProvider>();
-  final isFavorite = playlistProvider.isFavorite(song.id);
-
-  showSongActionsSheet(
-    context,
-    header: SongSheetHeader(song: song),
-    actions: [
-      (
-        icon: Icons.skip_next_rounded,
-        label: 'Play next',
-        onTap: () => player.playNext(song),
-      ),
-      (
-        icon: Icons.queue_music_rounded,
-        label: 'Add to queue',
-        onTap: () async {
-          await player.addToQueue(song);
-          if (context.mounted) {
-            showAppToast(
-              context,
-              'Added to queue',
-              icon: Icons.queue_music_rounded,
-              severity: ToastSeverity.success,
-            );
-          }
-        },
-      ),
-      (
-        icon: Icons.playlist_add_rounded,
-        label: 'Add to Playlist',
-        onTap: () => showAddToPlaylistSheet(context, song),
-      ),
-      (
-        icon: isFavorite
-            ? Icons.favorite_rounded
-            : Icons.favorite_border_rounded,
-        label: isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
-        onTap: () async {
-          await playlistProvider.toggleFavorite(song.id);
-          if (context.mounted) {
-            showAppToast(
-              context,
-              isFavorite ? 'Removed from favorites' : 'Added to favorites',
-              icon: Icons.favorite_rounded,
-              severity: ToastSeverity.success,
-            );
-          }
-        },
-      ),
-      if (removeFromPlaylistId != null)
-        (
-          icon: Icons.playlist_remove_rounded,
-          label: 'Remove from Playlist',
-          onTap: () async {
-            await playlistProvider.removeSongFromPlaylist(
-              removeFromPlaylistId,
-              song.id,
-            );
-            if (context.mounted) {
-              showAppToast(
-                context,
-                'Removed from playlist',
-                icon: Icons.playlist_remove_rounded,
-                severity: ToastSeverity.info,
-              );
-            }
-          },
-        ),
-    ],
-  );
 }
 
 String _formatMeta(List<Song> songs) {
