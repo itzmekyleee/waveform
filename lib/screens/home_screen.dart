@@ -1382,7 +1382,11 @@ class _HomeScreenState extends State<HomeScreen>
                     GestureDetector(
                       onTap: () {
                         final player = context.read<PlayerProvider>();
-                        final songs = library.songs;
+                        final songs = isFavoritesTab
+                            ? context
+                                  .read<PlaylistProvider>()
+                                  .getFavoriteSongs()
+                            : library.songs;
                         if (songs.isNotEmpty) {
                           songs.shuffle();
                           player.playSongList(songs);
