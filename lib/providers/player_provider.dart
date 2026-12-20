@@ -61,7 +61,11 @@ class PlayerProvider extends ChangeNotifier {
   void _init() {
     _volume = _storage.volume;
     _isShuffle = _storage.shuffleMode;
-    _repeatMode = AudioRepeatMode.values[_storage.repeatMode.clamp(0, AudioRepeatMode.values.length - 1)];
+    _repeatMode =
+        AudioRepeatMode.values[_storage.repeatMode.clamp(
+          0,
+          AudioRepeatMode.values.length - 1,
+        )];
     _audioHandler.player.setVolume(_isMuted ? 0.0 : _volume);
     if (_isShuffle) {
       _audioHandler.setShuffleModeEnabled(true);
@@ -178,15 +182,32 @@ class PlayerProvider extends ChangeNotifier {
     final index = songs.indexWhere((s) => s.id == song.id);
     if (index >= 0) {
       await _audioHandler.playSongList(
-          songs, startIndex: index, shuffle: _isShuffle);
+        songs,
+        startIndex: index,
+        shuffle: _isShuffle,
+      );
     } else {
       await _audioHandler.playSongList([song], startIndex: 0);
     }
   }
 
-  Future<void> playSongList(List<Song> songs, {int startIndex = 0, bool shuffle = false}) async {
+  Future<void> playSongList(
+    List<Song> songs, {
+    int startIndex = 0,
+    bool shuffle = false,
+  }) async {
+    // Explicitly asking to shuffle (e.g. a Shuffle button) turns shuffle mode
+    // on, so later playback requests from search or the library keep shuffling.
+    if (shuffle && !_isShuffle) {
+      _isShuffle = true;
+      await _storage.setShuffleMode(true);
+      notifyListeners();
+    }
     await _audioHandler.playSongList(
-        songs, startIndex: startIndex, shuffle: _isShuffle || shuffle);
+      songs,
+      startIndex: startIndex,
+      shuffle: _isShuffle,
+    );
   }
 
   Future<void> skipToNext() async {
@@ -201,10 +222,15 @@ class PlayerProvider extends ChangeNotifier {
     await _audioHandler.playAtQueueIndex(index);
   }
 
-  Future<void> toggleShuffle() async {
-    _isShuffle = !_isShuffle;
-    await _audioHandler.setShuffleModeEnabled(_isShuffle);
+  Future<void> setShuffle(bool enabled) async {
+    if (_isShuffle == enabled) return;
+    _isShuffle = enabled;
+    await _audioHandler.setShuffleModeEnabled(enabled);
     notifyListeners();
+  }
+
+  Future<void> toggleShuffle() async {
+    await setShuffle(!_isShuffle);
   }
 
   Future<void> cycleRepeat() async {
@@ -266,7 +292,8 @@ class PlayerProvider extends ChangeNotifier {
     cancelSleepTimer();
     _sleepTimerSecondsRemaining = seconds;
     _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_sleepTimerSecondsRemaining != null && _sleepTimerSecondsRemaining! > 0) {
+      if (_sleepTimerSecondsRemaining != null &&
+          _sleepTimerSecondsRemaining! > 0) {
         _sleepTimerSecondsRemaining = _sleepTimerSecondsRemaining! - 1;
         notifyListeners();
       } else {

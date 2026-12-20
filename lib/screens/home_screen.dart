@@ -1380,16 +1380,18 @@ class _HomeScreenState extends State<HomeScreen>
                   if (showSearch) ...[
                     const SizedBox(width: 8),
                     GestureDetector(
-                      onTap: () {
+                      onTap: () async {
                         final player = context.read<PlayerProvider>();
-                        final songs = isFavoritesTab
-                            ? context
-                                  .read<PlaylistProvider>()
-                                  .getFavoriteSongs()
-                            : library.songs;
+                        final songs = List<Song>.from(
+                          isFavoritesTab
+                              ? context
+                                    .read<PlaylistProvider>()
+                                    .getFavoriteSongs()
+                              : library.songs,
+                        );
                         if (songs.isNotEmpty) {
                           songs.shuffle();
-                          player.playSongList(songs);
+                          await player.playSongList(songs, shuffle: true);
                         }
                       },
                       child: Container(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'dart:io';
@@ -8,6 +9,32 @@ import 'package:just_audio/just_audio.dart';
 import '../models/playlist_model.dart';
 import '../models/song_model.dart';
 import 'storage_service.dart';
+
+/// Builds the queue for a playback request.
+///
+/// When shuffle is enabled the selected song stays first so playback starts
+/// with what the user tapped, and the rest of the queue is randomized.
+({List<Song> queue, int index}) preparePlaybackQueue(
+  List<Song> songs, {
+  int startIndex = 0,
+  bool shuffle = false,
+  math.Random? random,
+}) {
+  final queue = List<Song>.from(songs);
+  if (queue.isEmpty) return (queue: queue, index: 0);
+
+  var index = startIndex;
+  if (index < 0 || index >= queue.length) index = 0;
+
+  if (shuffle && queue.length > 1) {
+    final current = queue.removeAt(index);
+    queue.shuffle(random);
+    queue.insert(0, current);
+    index = 0;
+  }
+
+  return (queue: queue, index: index);
+}
 
 /// Direct [BaseAudioHandler] that owns a single [AudioPlayer] and broadcasts
 /// queue/mediaItem/playbackState to audio_service (media notification,
@@ -45,6 +72,7 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   void _init() {
+    _isShuffle = _storage.shuffleMode;
     _player.playbackEventStream.listen(_onPlaybackEvent);
     _player.playingStream.listen((_) => _broadcastState());
   }
@@ -78,7 +106,9 @@ class WaveformAudioHandler extends BaseAudioHandler
       if (uri != null) return uri;
     }
 
-    if (song.id > 0 && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    if (song.id > 0 &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
       return Uri.parse('content://media/external/audio/media/${song.id}');
     }
 
@@ -90,7 +120,9 @@ class WaveformAudioHandler extends BaseAudioHandler
   }
 
   MediaItem _mediaItemFor(Song song) {
-    final albumId = song.albumId != null && song.albumId! > 0 ? song.albumId : null;
+    final albumId = song.albumId != null && song.albumId! > 0
+        ? song.albumId
+        : null;
     return MediaItem(
       id: song.filePath,
       title: song.displayTitle,
@@ -100,10 +132,7 @@ class WaveformAudioHandler extends BaseAudioHandler
       artUri: albumId != null
           ? Uri.parse('content://media/external/audio/albumart/$albumId')
           : null,
-      extras: {
-        'songId': song.id,
-        'albumId': albumId,
-      },
+      extras: {'songId': song.id, 'albumId': albumId},
     );
   }
 
@@ -174,8 +203,8 @@ class WaveformAudioHandler extends BaseAudioHandler
     // briefly report idle, which would kill the media notification/lock screen.
     final processingState =
         (_sessionActive && _processingState == AudioProcessingState.idle)
-            ? AudioProcessingState.loading
-            : _processingState;
+        ? AudioProcessingState.loading
+        : _processingState;
     final playing =
         _player.playing && processingState != AudioProcessingState.idle;
     playbackState.add(
@@ -192,8 +221,9 @@ class WaveformAudioHandler extends BaseAudioHandler
         speed: _player.speed,
         queueIndex: _currentIndex,
         repeatMode: _serviceRepeatMode,
-        shuffleMode:
-            _isShuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
+        shuffleMode: _isShuffle
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
       ),
     );
   }
@@ -265,7 +295,10 @@ class WaveformAudioHandler extends BaseAudioHandler
   /// notification itself only renders play/pause/prev/next, but these custom
   /// actions are attached to the MediaSession for other controllers.
   @override
-  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
     final song = currentSong;
     if (song == null) return null;
 
@@ -309,14 +342,17 @@ class WaveformAudioHandler extends BaseAudioHandler
       return;
     }
 
-    final current = _queue[_currentIndex >= 0 ? _currentIndex : 0];
-    final rest = _queue.where((s) => s.id != current.id).toList()..shuffle();
-    _queue = [current, ...rest];
-    _currentIndex = 0;
+    final prepared = preparePlaybackQueue(
+      _queue,
+      startIndex: _currentIndex,
+      shuffle: true,
+    );
+    _queue = prepared.queue;
+    _currentIndex = prepared.index;
     _loadGeneration++;
     _updateQueue();
 
-    await _loadQueueAndPlay(0);
+    await _loadQueueAndPlay(_currentIndex);
   }
 
   @override
@@ -340,34 +376,37 @@ class WaveformAudioHandler extends BaseAudioHandler
     _broadcastState();
   }
 
-  Future<void> playSongList(List<Song> songs,
-      {int startIndex = 0, bool shuffle = false}) async {
+  Future<void> playSongList(
+    List<Song> songs, {
+    int startIndex = 0,
+    bool shuffle = false,
+  }) async {
     if (songs.isEmpty) return;
 
     final shouldShuffle = shuffle || _storage.shuffleMode;
-
-    var queue = List<Song>.from(songs);
-    var index = startIndex;
-    if (index < 0 || index >= queue.length) index = 0;
-
-    if (shouldShuffle && queue.length > 1) {
-      final current = queue[index];
-      queue.removeAt(index);
-      queue.shuffle();
-      queue.insert(0, current);
-      index = 0;
+    if (shouldShuffle != _isShuffle || shuffle) {
+      _isShuffle = shouldShuffle;
+      await _storage.setShuffleMode(shouldShuffle);
     }
 
-    _queue = queue;
-    _currentIndex = index;
+    final prepared = preparePlaybackQueue(
+      songs,
+      startIndex: startIndex,
+      shuffle: shouldShuffle,
+    );
+    _queue = prepared.queue;
+    _currentIndex = prepared.index;
     _loadGeneration++;
     _updateQueue();
 
-    await _loadQueueAndPlay(index);
+    await _loadQueueAndPlay(_currentIndex);
   }
 
-  Future<void> _loadQueueAndPlay(int index,
-      {bool useFilePaths = false, bool autoPlay = true}) async {
+  Future<void> _loadQueueAndPlay(
+    int index, {
+    bool useFilePaths = false,
+    bool autoPlay = true,
+  }) async {
     if (_queue.isEmpty) return;
     _sessionActive = autoPlay || _sessionActive;
     final generation = _loadGeneration;
@@ -381,23 +420,28 @@ class WaveformAudioHandler extends BaseAudioHandler
     if (_queue[index].id == _storage.lastTrackId) {
       final lastPos = _storage.lastPosition;
       if (lastPos > 0 &&
-          (_queue[index].durationMs <= 0 || lastPos < _queue[index].durationMs)) {
+          (_queue[index].durationMs <= 0 ||
+              lastPos < _queue[index].durationMs)) {
         initialPosition = Duration(milliseconds: lastPos);
       }
     }
 
     try {
       final audioSources = _queue
-          .map((s) => AudioSource.uri(
-                useFilePaths ? Uri.file(s.filePath) : _playbackUri(s),
-                tag: _mediaItemFor(s),
-              ))
+          .map(
+            (s) => AudioSource.uri(
+              useFilePaths ? Uri.file(s.filePath) : _playbackUri(s),
+              tag: _mediaItemFor(s),
+            ),
+          )
           .toList();
 
       final firstUri = _queue[index].filePath.isNotEmpty
           ? _playbackUri(_queue[index])
           : Uri.file(_queue[index].filePath);
-      debugPrint('Loading ${_queue.length} tracks, starting at index $index: $firstUri');
+      debugPrint(
+        'Loading ${_queue.length} tracks, starting at index $index: $firstUri',
+      );
 
       await _player.setAudioSource(
         ConcatenatingAudioSource(children: audioSources),
@@ -421,7 +465,11 @@ class WaveformAudioHandler extends BaseAudioHandler
         _broadcastState();
       }
       _broadcastState();
-      debugPrint(autoPlay ? 'play() returned without throwing' : 'restored session (paused)');
+      debugPrint(
+        autoPlay
+            ? 'play() returned without throwing'
+            : 'restored session (paused)',
+      );
     } catch (e) {
       debugPrint('playSongList error: $e');
       if (generation != _loadGeneration) return;
@@ -436,8 +484,10 @@ class WaveformAudioHandler extends BaseAudioHandler
     final insertAt = _currentIndex >= 0 ? _currentIndex + 1 : _queue.length;
     _queue.insert(insertAt, song);
     _updateQueue();
-    final source =
-        AudioSource.uri(_playbackUri(song), tag: _mediaItemFor(song));
+    final source = AudioSource.uri(
+      _playbackUri(song),
+      tag: _mediaItemFor(song),
+    );
     final concat = _player.audioSource as ConcatenatingAudioSource?;
     if (concat != null) {
       await concat.insert(insertAt, source);
@@ -449,8 +499,10 @@ class WaveformAudioHandler extends BaseAudioHandler
     final insertAt = _currentIndex + 1;
     _queue.insert(insertAt, song);
     _updateQueue();
-    final source =
-        AudioSource.uri(_playbackUri(song), tag: _mediaItemFor(song));
+    final source = AudioSource.uri(
+      _playbackUri(song),
+      tag: _mediaItemFor(song),
+    );
     final concat = _player.audioSource as ConcatenatingAudioSource?;
     if (concat != null) {
       await concat.insert(insertAt, source);
@@ -561,6 +613,7 @@ class WaveformAudioHandler extends BaseAudioHandler
 
   Future<void> restoreLastSession() async {
     if (_queue.isNotEmpty || currentSong != null) return;
+    final generation = _loadGeneration;
     final ids = _storage.lastQueue;
     if (ids.isEmpty) return;
     final songs = <Song>[];
@@ -581,15 +634,26 @@ class WaveformAudioHandler extends BaseAudioHandler
       songs.add(song);
     }
     if (songs.isEmpty) return;
+    // The user may have started something while the queue was being restored.
+    if (_loadGeneration != generation ||
+        _queue.isNotEmpty ||
+        currentSong != null) {
+      return;
+    }
 
     var index = songs.indexWhere((s) => s.id == _storage.lastTrackId);
     if (index < 0) index = 0;
 
-    _queue = songs;
-    _currentIndex = index;
+    final prepared = preparePlaybackQueue(
+      songs,
+      startIndex: index,
+      shuffle: _isShuffle || _storage.shuffleMode,
+    );
+    _queue = prepared.queue;
+    _currentIndex = prepared.index;
     _loadGeneration++;
     _updateQueue();
-    await _loadQueueAndPlay(index, autoPlay: false);
+    await _loadQueueAndPlay(_currentIndex, autoPlay: false);
   }
 }
 
