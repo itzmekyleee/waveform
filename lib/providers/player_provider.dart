@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 import '../models/song_model.dart';
@@ -193,7 +194,7 @@ class PlayerProvider extends ChangeNotifier {
 
   Future<void> playSongList(
     List<Song> songs, {
-    int startIndex = 0,
+    int? startIndex,
     bool shuffle = false,
   }) async {
     // Explicitly asking to shuffle (e.g. a Shuffle button) turns shuffle mode
@@ -203,9 +204,17 @@ class PlayerProvider extends ChangeNotifier {
       await _storage.setShuffleMode(true);
       notifyListeners();
     }
+    // A passed startIndex means the user picked a specific song, which stays
+    // first even in shuffle mode. Shuffle buttons pass no start index, so pick
+    // a random first track too instead of always starting with track one.
+    final resolvedStart =
+        startIndex ??
+        ((_isShuffle && songs.isNotEmpty)
+            ? math.Random().nextInt(songs.length)
+            : 0);
     await _audioHandler.playSongList(
       songs,
-      startIndex: startIndex,
+      startIndex: resolvedStart,
       shuffle: _isShuffle,
     );
   }

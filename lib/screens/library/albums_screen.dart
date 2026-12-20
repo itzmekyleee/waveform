@@ -65,7 +65,7 @@ class AlbumsScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
             child: _FeaturedAlbumCard(
               albumName: featuredName,
               songs: featuredSongs,
@@ -356,7 +356,7 @@ class _FeaturedAlbumCard extends StatelessWidget {
 
     final card = Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -373,30 +373,30 @@ class _FeaturedAlbumCard extends StatelessWidget {
             color: isDark
                 ? Colors.black.withValues(alpha: 0.38)
                 : _tealDeep.withValues(alpha: 0.14),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         child: Stack(
           children: [
             Positioned(
-              right: -28,
-              top: -36,
+              right: -22,
+              top: -28,
               child: Icon(
                 Icons.album_rounded,
-                size: 164,
+                size: 132,
                 color: accent.withValues(alpha: isDark ? 0.08 : 0.1),
               ),
             ),
             Positioned(
-              right: 26,
-              bottom: -70,
+              right: 22,
+              bottom: -56,
               child: Container(
-                width: 168,
-                height: 168,
+                width: 136,
+                height: 136,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
@@ -409,7 +409,7 @@ class _FeaturedAlbumCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -417,8 +417,8 @@ class _FeaturedAlbumCard extends StatelessWidget {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
+                          horizontal: 8,
+                          vertical: 3,
                         ),
                         decoration: BoxDecoration(
                           color: accent.withValues(alpha: isDark ? 0.14 : 0.12),
@@ -435,16 +435,16 @@ class _FeaturedAlbumCard extends StatelessWidget {
                           children: [
                             Icon(
                               Icons.auto_awesome_rounded,
-                              size: 11,
+                              size: 10,
                               color: accent,
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 4),
                             Text(
                               'FEATURED ALBUM',
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 8.5,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 1.5,
+                                letterSpacing: 1.3,
                                 color: accent,
                               ),
                             ),
@@ -455,19 +455,19 @@ class _FeaturedAlbumCard extends StatelessWidget {
                       Text(
                         'View',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: titleColor.withValues(alpha: 0.6),
                         ),
                       ),
                       Icon(
                         Icons.chevron_right_rounded,
-                        size: 16,
+                        size: 15,
                         color: titleColor.withValues(alpha: 0.6),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 9),
                   Row(
                     children: [
                       _FeaturedAlbumArt(
@@ -475,7 +475,7 @@ class _FeaturedAlbumCard extends StatelessWidget {
                         song: firstSong,
                         accent: accent,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -486,31 +486,31 @@ class _FeaturedAlbumCard extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 23,
+                                fontSize: 19,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
-                                height: 1.06,
+                                letterSpacing: -0.4,
+                                height: 1.05,
                                 color: titleColor,
                               ),
                             ),
-                            const SizedBox(height: 5),
+                            const SizedBox(height: 3),
                             Text(
                               artist,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                                 color: bodyColor,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 1.5),
                             Text(
                               meta,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w400,
                                 color: bodyColor.withValues(alpha: 0.86),
                               ),
@@ -520,7 +520,7 @@ class _FeaturedAlbumCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
@@ -538,7 +538,7 @@ class _FeaturedAlbumCard extends StatelessWidget {
                           onTap: onPlayAll,
                         ),
                       ),
-                      const SizedBox(width: 9),
+                      const SizedBox(width: 8),
                       Expanded(
                         flex: 2,
                         child: _ActionButton(
@@ -602,17 +602,17 @@ class _FeaturedAlbumArt extends StatelessWidget {
     final labelColor = Color.lerp(base, Colors.white, 0.2)!;
 
     return SizedBox(
-      width: 120,
-      height: 82,
+      width: 88,
+      height: 58,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Positioned(
-            left: 46,
-            top: 5,
+            left: 34,
+            top: 4,
             child: Container(
-              width: 74,
-              height: 74,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
@@ -640,8 +640,8 @@ class _FeaturedAlbumArt extends StatelessWidget {
             child: _AlbumCover(
               albumName: albumName,
               song: song,
-              size: 82,
-              borderRadius: 17,
+              size: 58,
+              borderRadius: 13,
               glowColor: accent,
               heroTag: null,
             ),
@@ -931,7 +931,7 @@ class _ActionButton extends StatelessWidget {
     final fg = primary ? Colors.white : secondaryText;
 
     final button = Container(
-      height: 40,
+      height: 34,
       alignment: Alignment.center,
       decoration: primary
           ? BoxDecoration(
@@ -940,12 +940,12 @@ class _ActionButton extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: primaryGradient,
               ),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               boxShadow: [
                 BoxShadow(
                   color: shadowColor,
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+                  blurRadius: 9,
+                  offset: const Offset(0, 3),
                 ),
               ],
             )
@@ -953,18 +953,18 @@ class _ActionButton extends StatelessWidget {
               color: isDark
                   ? Colors.white.withValues(alpha: 0.075)
                   : Colors.white.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: secondaryBorder, width: 0.8),
             ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: fg),
+          Icon(icon, size: 17, color: fg),
           const SizedBox(width: 4),
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: FontWeight.w600,
               letterSpacing: -0.1,
               color: fg,

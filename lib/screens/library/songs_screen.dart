@@ -163,7 +163,7 @@ class _SongsScreenState extends State<SongsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
           child: _LibraryHero(
             songs: songs,
             onPlayAll: () async {
@@ -269,7 +269,7 @@ class _LibraryHero extends StatelessWidget {
 
     final card = Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -286,30 +286,30 @@ class _LibraryHero extends StatelessWidget {
             color: isDark
                 ? Colors.black.withValues(alpha: 0.38)
                 : _blueDeep.withValues(alpha: 0.14),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         child: Stack(
           children: [
             Positioned(
-              right: -28,
-              top: -36,
+              right: -22,
+              top: -28,
               child: Icon(
                 Icons.library_music_rounded,
-                size: 164,
+                size: 132,
                 color: accent.withValues(alpha: isDark ? 0.08 : 0.1),
               ),
             ),
             Positioned(
-              right: 26,
-              bottom: -70,
+              right: 22,
+              bottom: -56,
               child: Container(
-                width: 168,
-                height: 168,
+                width: 136,
+                height: 136,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
@@ -322,7 +322,7 @@ class _LibraryHero extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -330,8 +330,8 @@ class _LibraryHero extends StatelessWidget {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
+                          horizontal: 8,
+                          vertical: 3,
                         ),
                         decoration: BoxDecoration(
                           color: accent.withValues(alpha: isDark ? 0.14 : 0.12),
@@ -348,16 +348,16 @@ class _LibraryHero extends StatelessWidget {
                           children: [
                             Icon(
                               Icons.auto_awesome_rounded,
-                              size: 11,
+                              size: 10,
                               color: accent,
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 4),
                             Text(
                               'ON THIS DEVICE',
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 8.5,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 1.5,
+                                letterSpacing: 1.3,
                                 color: accent,
                               ),
                             ),
@@ -367,16 +367,16 @@ class _LibraryHero extends StatelessWidget {
                       const Spacer(),
                       Icon(
                         Icons.graphic_eq_rounded,
-                        size: 18,
+                        size: 16,
                         color: titleColor.withValues(alpha: 0.3),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 9),
                   Row(
                     children: [
                       _LibraryMosaic(songs: songs),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,31 +387,31 @@ class _LibraryHero extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 24,
+                                fontSize: 20,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
-                                height: 1.06,
+                                letterSpacing: -0.4,
+                                height: 1.05,
                                 color: titleColor,
                               ),
                             ),
-                            const SizedBox(height: 7),
+                            const SizedBox(height: 4),
                             Text(
                               lineOne,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w500,
                                 color: bodyColor,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 1.5),
                             Text(
                               lineTwo,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w400,
                                 color: bodyColor.withValues(alpha: 0.86),
                               ),
@@ -421,7 +421,7 @@ class _LibraryHero extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
@@ -433,7 +433,7 @@ class _LibraryHero extends StatelessWidget {
                           onTap: onPlayAll,
                         ),
                       ),
-                      const SizedBox(width: 9),
+                      const SizedBox(width: 8),
                       Expanded(
                         flex: 2,
                         child: _HeroButton(
@@ -485,10 +485,10 @@ class _LibraryMosaic extends StatelessWidget {
     final accent = isDark ? _blueBright : _blueLight;
 
     return Container(
-      width: 80,
-      height: 80,
+      width: 58,
+      height: 58,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.16),
           width: 0.8,
@@ -496,13 +496,13 @@ class _LibraryMosaic extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(17),
+        borderRadius: BorderRadius.circular(13),
         child: ColoredBox(
           color: accent.withValues(alpha: 0.16),
           child: Column(
@@ -540,7 +540,7 @@ class _LibraryMosaic extends StatelessWidget {
         child: Center(
           child: Icon(
             Icons.music_note_rounded,
-            size: 13,
+            size: 10,
             color: Colors.white.withValues(alpha: 0.38),
           ),
         ),
@@ -554,7 +554,7 @@ class _LibraryMosaic extends StatelessWidget {
       artist: song.displayArtist,
       filePath: song.filePath,
       contentUri: song.contentUri,
-      size: 39.5,
+      size: 28.5,
       borderRadius: 0,
       querySize: 128,
     );
@@ -1081,7 +1081,7 @@ class _HeroButton extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final button = Container(
-      height: 40,
+      height: 34,
       alignment: Alignment.center,
       decoration: primary
           ? BoxDecoration(
@@ -1090,12 +1090,12 @@ class _HeroButton extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: [_blueLight, _blueDarkest],
               ),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               boxShadow: [
                 BoxShadow(
                   color: _blueDarkest.withValues(alpha: 0.4),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+                  blurRadius: 9,
+                  offset: const Offset(0, 3),
                 ),
               ],
             )
@@ -1103,7 +1103,7 @@ class _HeroButton extends StatelessWidget {
               color: isDark
                   ? Colors.white.withValues(alpha: 0.075)
                   : Colors.white.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: isDark
                     ? Colors.white.withValues(alpha: 0.14)
@@ -1116,7 +1116,7 @@ class _HeroButton extends StatelessWidget {
         children: [
           Icon(
             icon,
-            size: 18,
+            size: 17,
             color: primary
                 ? Colors.white
                 : (isDark ? const Color(0xFFF4F8FF) : _blueDeep),
@@ -1125,7 +1125,7 @@ class _HeroButton extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: FontWeight.w600,
               letterSpacing: -0.1,
               color: primary
