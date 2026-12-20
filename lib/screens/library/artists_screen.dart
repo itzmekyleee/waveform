@@ -74,6 +74,7 @@ class ArtistsScreen extends StatelessWidget {
             child: _FeaturedArtistCard(
               artistName: featuredName!,
               songs: featuredSongs,
+              onOpen: () => _openArtist(context, featuredName, featuredSongs),
               onPlayAll: () => player.playSongList(featuredSongs),
               onShuffle: () =>
                   player.playSongList(featuredSongs, shuffle: true),
@@ -400,12 +401,14 @@ class _ArtistAvatar extends StatelessWidget {
 class _FeaturedArtistCard extends StatelessWidget {
   final String artistName;
   final List<Song> songs;
+  final VoidCallback onOpen;
   final VoidCallback onPlayAll;
   final VoidCallback onShuffle;
 
   const _FeaturedArtistCard({
     required this.artistName,
     required this.songs,
+    required this.onOpen,
     required this.onPlayAll,
     required this.onShuffle,
   });
@@ -416,63 +419,73 @@ class _FeaturedArtistCard extends StatelessWidget {
     final titleColor = isDark
         ? const Color(0xFFFFF7E6)
         : const Color(0xFF3A2708);
-    final bodyColor = titleColor.withValues(alpha: 0.66);
+    final bodyColor = titleColor.withValues(alpha: 0.68);
     final accent = isDark ? _amberBright : _amberLight;
     final firstSong = songs.isNotEmpty ? songs.first : null;
     final songCount = songs.length;
     final albumCount = songs.map((s) => s.displayAlbum).toSet().length;
+    final total = songs.fold<Duration>(
+      Duration.zero,
+      (sum, song) => sum + song.duration,
+    );
+    final durationLabel = total.inHours > 0
+        ? '${total.inHours}h ${total.inMinutes.remainder(60)}m'
+        : total.inMinutes < 1
+        ? '${total.inSeconds}s'
+        : '${total.inMinutes} min';
     final meta =
         '$songCount ${songCount == 1 ? 'song' : 'songs'} · '
-        '$albumCount ${albumCount == 1 ? 'album' : 'albums'}';
+        '$albumCount ${albumCount == 1 ? 'album' : 'albums'} · '
+        '$durationLabel';
 
     final card = Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? const [Color(0xFF2A2112), Color(0xFF15100A)]
-              : const [Color(0xFFFFF8EA), Color(0xFFFBECCD)],
+              ? const [Color(0xFF332813), Color(0xFF15100A)]
+              : const [Color(0xFFFFFAEF), Color(0xFFF7E2B9)],
         ),
         border: Border.all(
-          color: accent.withValues(alpha: isDark ? 0.18 : 0.22),
+          color: accent.withValues(alpha: isDark ? 0.2 : 0.24),
           width: 0.8,
         ),
         boxShadow: [
           BoxShadow(
             color: isDark
-                ? Colors.black.withValues(alpha: 0.36)
-                : _amberDeep.withValues(alpha: 0.12),
-            blurRadius: 22,
+                ? Colors.black.withValues(alpha: 0.38)
+                : _amberDeep.withValues(alpha: 0.14),
+            blurRadius: 24,
             offset: const Offset(0, 10),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(24),
         child: Stack(
           children: [
             Positioned(
-              right: -26,
-              top: -34,
+              right: -28,
+              top: -36,
               child: Icon(
                 Icons.mic_rounded,
-                size: 148,
-                color: accent.withValues(alpha: isDark ? 0.07 : 0.09),
+                size: 164,
+                color: accent.withValues(alpha: isDark ? 0.08 : 0.1),
               ),
             ),
             Positioned(
-              left: -54,
-              bottom: -76,
+              right: 26,
+              bottom: -70,
               child: Container(
-                width: 170,
-                height: 170,
+                width: 168,
+                height: 168,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      accent.withValues(alpha: isDark ? 0.12 : 0.13),
+                      accent.withValues(alpha: isDark ? 0.13 : 0.15),
                       accent.withValues(alpha: 0),
                     ],
                   ),
@@ -480,14 +493,69 @@ class _FeaturedArtistCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(15),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: isDark ? 0.14 : 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: accent.withValues(
+                              alpha: isDark ? 0.3 : 0.26,
+                            ),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 11,
+                              color: accent,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'FEATURED ARTIST',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.5,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        'View',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: titleColor.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: titleColor.withValues(alpha: 0.6),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 13),
+                  Row(
+                    children: [
                       _ArtistAvatar(
-                        size: 76,
+                        size: 88,
                         artistName: artistName,
                         song: firstSong,
                       ),
@@ -498,23 +566,13 @@ class _FeaturedArtistCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'FEATURED ARTIST',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 2.1,
-                                color: accent,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
                               artistName,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 24,
+                                fontSize: 25,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
+                                letterSpacing: -0.6,
                                 height: 1.05,
                                 color: titleColor,
                               ),
@@ -522,11 +580,12 @@ class _FeaturedArtistCard extends StatelessWidget {
                             const SizedBox(height: 7),
                             Text(
                               meta,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
+                                height: 1.3,
                                 color: bodyColor,
                               ),
                             ),
@@ -595,7 +654,7 @@ class _FeaturedArtistCard extends StatelessWidget {
           ),
         );
       },
-      child: card,
+      child: PressableScale(onTap: onOpen, pressedScale: 0.985, child: card),
     );
   }
 }
