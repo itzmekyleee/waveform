@@ -623,7 +623,7 @@ class _HomeScreenState extends State<HomeScreen>
 
                 return Column(
                   children: [
-                    _buildTopNav(theme),
+                    _buildMobileTopBar(theme),
                     Expanded(
                       child: TabBarView(
                         controller: _tabController,
@@ -631,7 +631,13 @@ class _HomeScreenState extends State<HomeScreen>
                         children: _screens,
                       ),
                     ),
-                    const SafeArea(top: false, child: PlayerBar()),
+                    const SafeArea(top: false, bottom: false, child: PlayerBar()),
+                    _MobileBottomNav(
+                      controller: _tabController,
+                      entries: _navEntries,
+                      duration: _tabDuration,
+                      curve: _tabCurve,
+                    ),
                   ],
                 );
               },
@@ -1178,7 +1184,7 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildTopNav(ThemeData theme) {
+  Widget _buildMobileTopBar(ThemeData theme) {
     final library = context.watch<LibraryProvider>();
     final playlistProvider = context.watch<PlaylistProvider>();
 
@@ -1246,13 +1252,6 @@ class _HomeScreenState extends State<HomeScreen>
                 ],
               );
             },
-          ),
-          const SizedBox(height: 8),
-          _SegmentedNavBar(
-            controller: _tabController,
-            entries: _navEntries,
-            duration: _tabDuration,
-            curve: _tabCurve,
           ),
         ],
       ),
@@ -1867,6 +1866,118 @@ class _TabSwitcherState extends State<_TabSwitcher>
           },
         );
       },
+    );
+  }
+}
+
+/// Small floating bottom navigation for mobile. Shows label only for the
+/// active item; inactive items show just their icon.
+class _MobileBottomNav extends StatelessWidget {
+  final TabController controller;
+  final List<(IconData, String)> entries;
+  final Duration duration;
+  final Curve curve;
+
+  const _MobileBottomNav({
+    required this.controller,
+    required this.entries,
+    required this.duration,
+    required this.curve,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 6, 12, bottomPadding > 0 ? 6 : 8),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF2C2C2E).withValues(alpha: 0.92)
+                : Colors.white.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.09)
+                  : Colors.black.withValues(alpha: 0.07),
+              width: 0.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: AnimatedBuilder(
+            animation: controller,
+            builder: (context, _) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(entries.length, (index) {
+                  final isSelected = controller.index == index;
+                  final iconColor = isSelected
+                      ? theme.colorScheme.onPrimary
+                      : theme.colorScheme.onSurfaceVariant;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      controller.animateTo(index, duration: duration, curve: curve);
+                    },
+                    child: AnimatedContainer(
+                      duration: duration,
+                      curve: curve,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isSelected ? 14 : 10,
+                        vertical: 6,
+                      ),
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? theme.colorScheme.primary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(entries[index].$1, size: 20, color: iconColor),
+                          AnimatedSize(
+                            duration: duration,
+                            curve: curve,
+                            child: isSelected
+                                ? Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Text(
+                                      entries[index].$2,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: iconColor,
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 }
