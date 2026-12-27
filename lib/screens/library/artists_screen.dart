@@ -968,7 +968,6 @@ class ArtistDetailScreen extends StatelessWidget {
         toolbarHeight: 48,
         leading: const BackButton(),
       ),
-      bottomNavigationBar: const SafeArea(child: PlayerBar()),
       body: Selector<PlayerProvider, int?>(
         selector: (_, p) => p.currentSong?.id,
         builder: (context, currentSongId, _) {

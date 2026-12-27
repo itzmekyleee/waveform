@@ -398,7 +398,6 @@ class _PlaylistScaffold extends StatelessWidget {
           const SizedBox(width: 4),
         ],
       ),
-      bottomNavigationBar: const SafeArea(child: PlayerBar()),
       body: body,
     );
   }
