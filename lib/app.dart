@@ -116,26 +116,28 @@ class _WaveformAppState extends State<WaveformApp> with WidgetsBindingObserver {
         child: Consumer2<ThemeProvider, ColorProvider>(
           builder: (context, themeProvider, colorProvider, _) {
             final dynamicColors = colorProvider.paletteColors;
+            final accentColor = themeProvider.accentColor;
+            final lightBase = AppTheme.lightTheme;
+            final darkBase = AppTheme.darkTheme;
+
+            ColorScheme schemeFor(ThemeData base) {
+              if (accentColor != null) {
+                return AppTheme.withAccent(base.colorScheme, accentColor);
+              }
+              return base.colorScheme.copyWith(
+                primary: dynamicColors[0],
+                secondary: dynamicColors[1],
+                primaryContainer: dynamicColors[0].withValues(alpha: 0.12),
+                onPrimaryContainer: dynamicColors[0],
+              );
+            }
+
             return MaterialApp(
               title: 'Waveform',
               debugShowCheckedModeBanner: false,
               navigatorKey: _navigatorKey,
-              theme: AppTheme.lightTheme.copyWith(
-                colorScheme: AppTheme.lightTheme.colorScheme.copyWith(
-                  primary: dynamicColors[0],
-                  secondary: dynamicColors[1],
-                  primaryContainer: dynamicColors[0].withValues(alpha: 0.12),
-                  onPrimaryContainer: dynamicColors[0],
-                ),
-              ),
-              darkTheme: AppTheme.darkTheme.copyWith(
-                colorScheme: AppTheme.darkTheme.colorScheme.copyWith(
-                  primary: dynamicColors[0],
-                  secondary: dynamicColors[1],
-                  primaryContainer: dynamicColors[0].withValues(alpha: 0.12),
-                  onPrimaryContainer: dynamicColors[0],
-                ),
-              ),
+              theme: lightBase.copyWith(colorScheme: schemeFor(lightBase)),
+              darkTheme: darkBase.copyWith(colorScheme: schemeFor(darkBase)),
               themeMode: themeProvider.themeMode,
               builder: (context, child) => DefaultTextStyle(
                 style: Theme.of(context).textTheme.bodyMedium!.copyWith(

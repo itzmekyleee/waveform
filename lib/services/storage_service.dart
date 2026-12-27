@@ -63,6 +63,9 @@ class StorageService {
   bool get hideSidebarOnNowPlaying => getSetting(AppConstants.settingHideSidebarOnNowPlaying, defaultValue: false);
   Future<void> setHideSidebarOnNowPlaying(bool v) => setSetting(AppConstants.settingHideSidebarOnNowPlaying, v);
 
+  int? get accentColorValue => getSetting(AppConstants.settingAccentColor);
+  Future<void> setAccentColorValue(int? v) => setSetting(AppConstants.settingAccentColor, v);
+
   // Songs
   List<Song> getAllSongs() => _songBox.values.toList();
 

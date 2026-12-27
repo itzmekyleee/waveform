@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/song_model.dart';
+import '../../providers/color_provider.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/audio_handler.dart';
 import '../../services/storage_service.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
@@ -107,6 +109,14 @@ class _SettingsTabState extends State<SettingsTab>
               onSelected: (mode) {
                 HapticFeedback.lightImpact();
                 themeProvider.setThemeMode(mode);
+              },
+            ),
+            const _SettingsDivider(),
+            _AccentColorPicker(
+              selected: themeProvider.accentColor,
+              onSelected: (color) {
+                HapticFeedback.lightImpact();
+                themeProvider.setAccentColor(color);
               },
             ),
           ],
@@ -696,6 +706,423 @@ class _RepeatPill extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+const _accentPresets = <(Color, String)>[
+  (Color(0xFF8FA3D9), 'Indigo'),
+  (Color(0xFF60A5FA), 'Blue'),
+  (Color(0xFF38BDF8), 'Sky'),
+  (Color(0xFF2DD4BF), 'Teal'),
+  (Color(0xFF34D399), 'Green'),
+  (Color(0xFFA3E635), 'Lime'),
+  (Color(0xFFFBBF24), 'Amber'),
+  (Color(0xFFFB923C), 'Orange'),
+  (Color(0xFFFB7185), 'Rose'),
+  (Color(0xFFF472B6), 'Pink'),
+  (Color(0xFFA78BFA), 'Violet'),
+];
+
+class _AccentColorPicker extends StatelessWidget {
+  final Color? selected;
+  final ValueChanged<Color?> onSelected;
+
+  const _AccentColorPicker({required this.selected, required this.onSelected});
+
+  String? _presetName(Color color) {
+    for (final preset in _accentPresets) {
+      if (preset.$1.toARGB32() == color.toARGB32()) return preset.$2;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final palette = context.watch<ColorProvider>().paletteColors;
+
+    final presetName = selected == null ? null : _presetName(selected!);
+    final isCustom = selected != null && presetName == null;
+    final label = selected == null ? 'Dynamic' : (presetName ?? 'Custom');
+    final activeColor = selected == null
+        ? null
+        : AppTheme.accentTone(selected!, isDark: isDark);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Accent color',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      selected == null
+                          ? 'Follows the current album art'
+                          : 'Used for buttons, highlights, and controls',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.3,
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.82),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: activeColor != null
+                      ? activeColor.withValues(alpha: isDark ? 0.16 : 0.12)
+                      : (isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.black.withValues(alpha: 0.05)),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color:
+                        activeColor?.withValues(alpha: 0.35) ??
+                        Colors.transparent,
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (activeColor != null) ...[
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: activeColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: activeColor ?? scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _AccentSwatch(
+                tooltip: 'Dynamic (album art)',
+                selected: selected == null,
+                gradients: palette,
+                icon: Icons.auto_awesome_rounded,
+                onTap: () => onSelected(null),
+              ),
+              for (final preset in _accentPresets)
+                _AccentSwatch(
+                  tooltip: preset.$2,
+                  selected:
+                      selected != null &&
+                      selected!.toARGB32() == preset.$1.toARGB32(),
+                  color: AppTheme.accentTone(preset.$1, isDark: isDark),
+                  onTap: () => onSelected(preset.$1),
+                ),
+              _AccentSwatch(
+                tooltip: 'Custom color',
+                selected: isCustom,
+                color: isCustom ? activeColor : null,
+                icon: isCustom ? null : Icons.palette_rounded,
+                gradients: isCustom
+                    ? null
+                    : const [
+                        Color(0xFF60A5FA),
+                        Color(0xFFA78BFA),
+                        Color(0xFFFB7185),
+                      ],
+                onTap: () async {
+                  final picked = await showDialog<Color>(
+                    context: context,
+                    builder: (_) => _CustomAccentDialog(
+                      initial: selected ?? const Color(0xFF8FA3D9),
+                    ),
+                  );
+                  if (picked != null) onSelected(picked);
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccentSwatch extends StatelessWidget {
+  final String tooltip;
+  final bool selected;
+  final Color? color;
+  final List<Color>? gradients;
+  final IconData? icon;
+  final VoidCallback onTap;
+
+  const _AccentSwatch({
+    required this.tooltip,
+    required this.selected,
+    this.color,
+    this.gradients,
+    this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final colors =
+        gradients ??
+        const [Color(0xFF60A5FA), Color(0xFFA78BFA), Color(0xFFFB7185)];
+    final fill = color != null
+        ? BoxDecoration(color: color, shape: BoxShape.circle)
+        : BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: SweepGradient(colors: [...colors, colors.first]),
+          );
+    final iconColor = color != null
+        ? (ThemeData.estimateBrightnessForColor(color!) == Brightness.light
+              ? const Color(0xFF15161C)
+              : Colors.white)
+        : Colors.white;
+
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: tooltip,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            width: 36,
+            height: 36,
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? scheme.onSurface : Colors.transparent,
+                width: 1.8,
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: (color ?? scheme.primary).withValues(alpha: 0.4),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Container(
+              decoration: fill,
+              alignment: Alignment.center,
+              child: selected
+                  ? Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: iconColor,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black.withValues(
+                            alpha: iconColor == Colors.white ? 0.3 : 0.12,
+                          ),
+                          blurRadius: 3,
+                        ),
+                      ],
+                    )
+                  : (icon != null
+                        ? Icon(
+                            icon,
+                            size: 15,
+                            color: Colors.white.withValues(alpha: 0.95),
+                            shadows: [
+                              Shadow(
+                                color: Colors.black.withValues(alpha: 0.3),
+                                blurRadius: 3,
+                              ),
+                            ],
+                          )
+                        : null),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomAccentDialog extends StatefulWidget {
+  final Color initial;
+
+  const _CustomAccentDialog({required this.initial});
+
+  @override
+  State<_CustomAccentDialog> createState() => _CustomAccentDialogState();
+}
+
+class _CustomAccentDialogState extends State<_CustomAccentDialog> {
+  late HSVColor _hsv;
+
+  @override
+  void initState() {
+    super.initState();
+    _hsv = HSVColor.fromColor(widget.initial);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = _hsv.toColor();
+    final hex =
+        '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+    return AlertDialog(
+      title: const Text('Custom accent'),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
+                      width: 1,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  hex,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _AccentSlider(
+              label: 'Hue',
+              value: _hsv.hue,
+              max: 360,
+              onChanged: (v) => setState(() => _hsv = _hsv.withHue(v)),
+            ),
+            _AccentSlider(
+              label: 'Saturation',
+              value: _hsv.saturation,
+              max: 1,
+              onChanged: (v) => setState(() => _hsv = _hsv.withSaturation(v)),
+            ),
+            _AccentSlider(
+              label: 'Brightness',
+              value: _hsv.value,
+              min: 0.1,
+              max: 1,
+              onChanged: (v) => setState(() => _hsv = _hsv.withValue(v)),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(color),
+          child: const Text('Apply'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AccentSlider extends StatelessWidget {
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  const _AccentSlider({
+    required this.label,
+    required this.value,
+    this.min = 0,
+    required this.max,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        SizedBox(
+          width: 78,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Slider(
+            value: value.clamp(min, max).toDouble(),
+            min: min,
+            max: max,
+            onChanged: onChanged,
+          ),
+        ),
+      ],
     );
   }
 }

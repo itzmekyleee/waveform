@@ -87,6 +87,73 @@ class AppTheme {
     return _buildTheme(colorScheme);
   }
 
+  /// Maps a picked accent color onto a tone that stays legible on the given
+  /// brightness. Colors that already contrast enough are left untouched.
+  static Color accentTone(Color accent, {required bool isDark}) {
+    final hsl = HSLColor.fromColor(accent);
+    final luminance = accent.computeLuminance();
+
+    if (isDark) {
+      const minLuminance = 0.22;
+      if (luminance >= minLuminance) return accent;
+      var low = hsl.lightness;
+      var high = 1.0;
+      for (var i = 0; i < 14; i++) {
+        final mid = (low + high) / 2;
+        if (hsl.withLightness(mid).toColor().computeLuminance() >=
+            minLuminance) {
+          high = mid;
+        } else {
+          low = mid;
+        }
+      }
+      return hsl.withLightness(high).toColor();
+    }
+
+    const maxLuminance = 0.18;
+    if (luminance <= maxLuminance) return accent;
+    var low = 0.0;
+    var high = hsl.lightness;
+    for (var i = 0; i < 14; i++) {
+      final mid = (low + high) / 2;
+      if (hsl.withLightness(mid).toColor().computeLuminance() <=
+          maxLuminance) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return hsl.withLightness(low).toColor();
+  }
+
+  /// Returns [base] with its accent roles replaced by a user-picked color.
+  static ColorScheme withAccent(ColorScheme base, Color accent) {
+    final isDark = base.brightness == Brightness.dark;
+    final primary = accentTone(accent, isDark: isDark);
+    final accentHsl = HSLColor.fromColor(accent);
+    final secondary = accentTone(
+      accentHsl.withHue((accentHsl.hue + 42) % 360).toColor(),
+      isDark: isDark,
+    );
+    Color foregroundFor(Color color) =>
+        ThemeData.estimateBrightnessForColor(color) == Brightness.light
+            ? const Color(0xFF15161C)
+            : Colors.white;
+
+    return base.copyWith(
+      primary: primary,
+      onPrimary: foregroundFor(primary),
+      primaryContainer: primary.withValues(alpha: 0.14),
+      onPrimaryContainer: primary,
+      secondary: secondary,
+      onSecondary: foregroundFor(secondary),
+      secondaryContainer: secondary.withValues(alpha: 0.14),
+      onSecondaryContainer: secondary,
+      tertiary: primary,
+      onTertiary: foregroundFor(primary),
+    );
+  }
+
   static ThemeData _buildTheme(ColorScheme colorScheme) {
     final isDark = colorScheme.brightness == Brightness.dark;
 

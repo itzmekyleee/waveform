@@ -4,12 +4,16 @@ import '../services/storage_service.dart';
 class ThemeProvider extends ChangeNotifier {
   final StorageService _storage;
   ThemeMode _themeMode = ThemeMode.dark;
+  Color? _accentColor;
 
   ThemeProvider(this._storage) {
     _loadTheme();
   }
 
   ThemeMode get themeMode => _themeMode;
+
+  /// User-picked accent color, or null to follow the current album art.
+  Color? get accentColor => _accentColor;
 
   void _loadTheme() {
     final mode = _storage.themeMode;
@@ -23,6 +27,8 @@ class ThemeProvider extends ChangeNotifier {
       default:
         _themeMode = ThemeMode.system;
     }
+    final accentValue = _storage.accentColorValue;
+    _accentColor = accentValue == null ? null : Color(accentValue);
     notifyListeners();
   }
 
@@ -40,5 +46,12 @@ class ThemeProvider extends ChangeNotifier {
         await _storage.setThemeMode('system');
         break;
     }
+  }
+
+  Future<void> setAccentColor(Color? color) async {
+    if (_accentColor?.toARGB32() == color?.toARGB32()) return;
+    _accentColor = color;
+    notifyListeners();
+    await _storage.setAccentColorValue(color?.toARGB32());
   }
 }
