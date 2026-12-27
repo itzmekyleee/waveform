@@ -304,9 +304,15 @@ class PlayerProvider extends ChangeNotifier {
       if (_sleepTimerSecondsRemaining != null &&
           _sleepTimerSecondsRemaining! > 0) {
         _sleepTimerSecondsRemaining = _sleepTimerSecondsRemaining! - 1;
+        // Fade out over the last 10 seconds.
+        if (_sleepTimerSecondsRemaining! <= 10 && _sleepTimerSecondsRemaining! >= 0) {
+          final fade = (_sleepTimerSecondsRemaining! / 10.0).clamp(0.0, 1.0);
+          _audioHandler.player.setVolume((_volume * fade).clamp(0.0, 1.0));
+        }
         notifyListeners();
       } else {
         cancelSleepTimer();
+        _audioHandler.player.setVolume(_volume);
         pause();
       }
     });
