@@ -1547,8 +1547,8 @@ class _FloatingNavBar extends StatelessWidget {
           maxWidth: AppConstants.floatingNavMaxWidth,
         ),
         child: Container(
-          height: 48,
-          margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+          height: 40,
+          margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: isDark
@@ -1637,10 +1637,10 @@ class _FloatingNavBar extends StatelessWidget {
                                     children: [
                                       Icon(
                                         entries[index].$1,
-                                        size: 16,
+                                        size: 18,
                                         color: iconColor,
                                       ),
-                                      const SizedBox(height: 1.5),
+                                      const SizedBox(height: 1),
                                       Text(
                                         entries[index].$2,
                                         maxLines: 1,
