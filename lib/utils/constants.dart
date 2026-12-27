@@ -20,6 +20,7 @@ class AppConstants {
   static const String settingRepeatMode = 'repeat_mode';
   static const String settingShowQueueSidebar = 'show_queue_sidebar';
   static const String settingHideSidebarOnNowPlaying = 'hide_sidebar_on_now_playing';
+  static const String settingAccentColor = 'accent_color';
 
   static const int hiveSongTypeId = 0;
   static const int hivePlaylistTypeId = 1;
