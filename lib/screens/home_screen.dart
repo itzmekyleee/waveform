@@ -37,6 +37,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   late TabController _tabController;
+  late final Listenable _tabListenable;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
 
@@ -116,6 +117,10 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 6, vsync: this);
+    _tabListenable = Listenable.merge([
+      _tabController,
+      _tabController.animation!,
+    ]);
     _queueSidebarController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -622,6 +627,7 @@ class _HomeScreenState extends State<HomeScreen>
                 }
 
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildMobileTopBar(theme),
                     Expanded(
@@ -680,9 +686,12 @@ class _HomeScreenState extends State<HomeScreen>
             constraints: const BoxConstraints(
               maxWidth: AppConstants.contentMaxWidth,
             ),
-            child: _buildAnimatedContent(
-              theme,
-              gutter: AppConstants.contentGutterWide,
+            child: SizedBox(
+              width: double.infinity,
+              child: _buildAnimatedContent(
+                theme,
+                gutter: AppConstants.contentGutterWide,
+              ),
             ),
           ),
         );
@@ -1105,6 +1114,111 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  int get _visibleTabIndex {
+    final animation = _tabController.animation;
+    if (!_tabController.indexIsChanging && animation != null) {
+      return animation.value.round().clamp(0, _navEntries.length - 1);
+    }
+    return _tabController.index;
+  }
+
+  String _tabTitle(int index) => switch (index) {
+    0 => 'Songs',
+    1 => 'Albums',
+    2 => 'Artists',
+    3 => 'Playlists',
+    4 => 'Favorites',
+    _ => 'Settings',
+  };
+
+  String _tabSubtitle(
+    int index,
+    LibraryProvider library,
+    PlaylistProvider playlistProvider,
+  ) => switch (index) {
+    0 => '${library.songs.length} songs',
+    1 => '${library.albums.length} albums',
+    2 => '${library.artists.length} artists',
+    3 => '${playlistProvider.playlists.length} playlists',
+    4 => '${playlistProvider.getFavoriteSongs().length} favorites',
+    _ => 'Customize your experience',
+  };
+
+  Widget _buildTabHeader(
+    ThemeData theme,
+    LibraryProvider library,
+    PlaylistProvider playlistProvider,
+  ) {
+    return AnimatedBuilder(
+      animation: _tabListenable,
+      builder: (context, _) {
+        final index = _visibleTabIndex;
+        final title = _tabTitle(index);
+        final subtitle = _tabSubtitle(index, library, playlistProvider);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: AnimatedSwitcher(
+                duration: _tabDuration,
+                switchInCurve: _tabCurve,
+                switchOutCurve: _tabCurve,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, -0.15),
+                      end: Offset.zero,
+                    ).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: Align(
+                  key: ValueKey('title_$index'),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    textAlign: TextAlign.left,
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            AnimatedSwitcher(
+              duration: _tabDuration,
+              switchInCurve: _tabCurve,
+              switchOutCurve: _tabCurve,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, -0.15),
+                    end: Offset.zero,
+                  ).animate(anim),
+                  child: child,
+                ),
+              ),
+              child: Padding(
+                key: ValueKey(subtitle),
+                padding: const EdgeInsets.only(top: 2, bottom: 10),
+                child: Text(
+                  subtitle,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+            _buildCompactControls(theme, library),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildAnimatedContent(
     ThemeData theme, {
     double gutter = AppConstants.contentGutterCompact,
@@ -1117,62 +1231,8 @@ class _HomeScreenState extends State<HomeScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AnimatedBuilder(
-            animation: _tabController,
-            builder: (context, _) {
-              return Text(
-                _tabController.index == 5 ? 'Settings' : 'Library',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              );
-            },
-          ),
-          AnimatedBuilder(
-            animation: _tabController,
-            builder: (context, _) {
-              final subtitle = switch (_tabController.index) {
-                0 => '${library.songs.length} songs',
-                1 => '${library.albums.length} albums',
-                2 => '${library.artists.length} artists',
-                3 => '${playlistProvider.playlists.length} playlists',
-                4 => '${playlistProvider.getFavoriteSongs().length} favorites',
-                _ => 'Customize your experience',
-              };
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedSwitcher(
-                    duration: _tabDuration,
-                    switchInCurve: _tabCurve,
-                    switchOutCurve: _tabCurve,
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, -0.15),
-                          end: Offset.zero,
-                        ).animate(anim),
-                        child: child,
-                      ),
-                    ),
-                    child: Padding(
-                      key: ValueKey(subtitle),
-                      padding: const EdgeInsets.only(top: 2, bottom: 10),
-                      child: Text(
-                        subtitle,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                  _buildCompactControls(theme, library),
-                  const SizedBox(height: 8),
-                ],
-              );
-            },
-          ),
+          _buildTabHeader(theme, library, playlistProvider),
+          const SizedBox(height: 8),
           Expanded(
             child: _TabSwitcher(
               index: _tabController.index,
@@ -1195,75 +1255,17 @@ class _HomeScreenState extends State<HomeScreen>
         12,
         0,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AnimatedBuilder(
-            animation: _tabController,
-            builder: (context, _) {
-              return Text(
-                _tabController.index == 5 ? 'Settings' : 'Library',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              );
-            },
-          ),
-          AnimatedBuilder(
-            animation: _tabController,
-            builder: (context, _) {
-              final subtitle = switch (_tabController.index) {
-                0 => '${library.songs.length} songs',
-                1 => '${library.albums.length} albums',
-                2 => '${library.artists.length} artists',
-                3 => '${playlistProvider.playlists.length} playlists',
-                4 => '${playlistProvider.getFavoriteSongs().length} favorites',
-                _ => 'Customize your experience',
-              };
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedSwitcher(
-                    duration: _tabDuration,
-                    switchInCurve: _tabCurve,
-                    switchOutCurve: _tabCurve,
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, -0.15),
-                          end: Offset.zero,
-                        ).animate(anim),
-                        child: child,
-                      ),
-                    ),
-                    child: Padding(
-                      key: ValueKey(subtitle),
-                      padding: const EdgeInsets.only(top: 2, bottom: 10),
-                      child: Text(
-                        subtitle,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                  _buildCompactControls(theme, library),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
+      child: _buildTabHeader(theme, library, playlistProvider),
     );
   }
 
   Widget _buildCompactControls(ThemeData theme, LibraryProvider library) {
     final isDark = theme.brightness == Brightness.dark;
-    final isSongsTab = _tabController.index == 0;
-    final isAlbumsTab = _tabController.index == 1;
-    final isArtistsTab = _tabController.index == 2;
-    final isFavoritesTab = _tabController.index == 4;
+    final tabIndex = _visibleTabIndex;
+    final isSongsTab = tabIndex == 0;
+    final isAlbumsTab = tabIndex == 1;
+    final isArtistsTab = tabIndex == 2;
+    final isFavoritesTab = tabIndex == 4;
     final showSearch =
         isSongsTab || isAlbumsTab || isArtistsTab || isFavoritesTab;
     final showSort = isSongsTab;
@@ -1541,35 +1543,32 @@ class _FloatingNavBar extends StatelessWidget {
     final pillRadius = BorderRadius.circular(16);
     final indicatorRadius = BorderRadius.circular(12);
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: AppConstants.floatingNavMaxWidth,
-        ),
-        child: Container(
-          height: 40,
-          margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: Container(
+        width: double.infinity,
+        height: 40,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: isDark
+              ? const Color(0xFF2C2C2E).withValues(alpha: 0.9)
+              : Colors.white.withValues(alpha: 0.94),
+          borderRadius: pillRadius,
+          border: Border.all(
             color: isDark
-                ? const Color(0xFF2C2C2E).withValues(alpha: 0.9)
-                : Colors.white.withValues(alpha: 0.94),
-            borderRadius: pillRadius,
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.09)
-                  : Colors.black.withValues(alpha: 0.07),
-              width: 0.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.14),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
+                ? Colors.white.withValues(alpha: 0.09)
+                : Colors.black.withValues(alpha: 0.07),
+            width: 0.5,
           ),
-          child: AnimatedBuilder(
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.14),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: AnimatedBuilder(
             animation: controller,
             builder: (context, _) {
               return LayoutBuilder(
@@ -1661,7 +1660,6 @@ class _FloatingNavBar extends StatelessWidget {
             },
           ),
         ),
-      ),
     );
   }
 }
@@ -1890,92 +1888,117 @@ class _MobileBottomNav extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final animation = controller.animation;
+    final listenable = animation == null
+        ? controller
+        : Listenable.merge([controller, animation]);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 6, 12, bottomPadding > 0 ? 6 : 8),
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          decoration: BoxDecoration(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, bottomPadding > 0 ? 6 : 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(
+          color: isDark
+              ? const Color(0xFF2C2C2E).withValues(alpha: 0.92)
+              : Colors.white.withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(
             color: isDark
-                ? const Color(0xFF2C2C2E).withValues(alpha: 0.92)
-                : Colors.white.withValues(alpha: 0.95),
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.09)
-                  : Colors.black.withValues(alpha: 0.07),
-              width: 0.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+                ? Colors.white.withValues(alpha: 0.09)
+                : Colors.black.withValues(alpha: 0.07),
+            width: 0.5,
           ),
-          child: AnimatedBuilder(
-            animation: controller,
-            builder: (context, _) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(entries.length, (index) {
-                  final isSelected = controller.index == index;
-                  final iconColor = isSelected
-                      ? theme.colorScheme.onPrimary
-                      : theme.colorScheme.onSurfaceVariant;
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: AnimatedBuilder(
+          animation: listenable,
+          builder: (context, _) {
+            final selectedIndex =
+                controller.indexIsChanging || animation == null
+                ? controller.index
+                : animation.value.round().clamp(0, entries.length - 1);
+            final transitionDuration = controller.indexIsChanging
+                ? duration
+                : const Duration(milliseconds: 140);
+
+            return Row(
+              children: List.generate(entries.length, (index) {
+                final isSelected = selectedIndex == index;
+                final iconColor = isSelected
+                    ? theme.colorScheme.onPrimary
+                    : theme.colorScheme.onSurfaceVariant;
+
+                void handleTap() {
+                  HapticFeedback.lightImpact();
+                  controller.animateTo(index, duration: duration, curve: curve);
+                }
+
+                final content = AnimatedContainer(
+                  duration: transitionDuration,
+                  curve: curve,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isSelected ? 12 : 4,
+                    vertical: 6,
+                  ),
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? theme.colorScheme.primary
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(entries[index].$1, size: 20, color: iconColor),
+                      AnimatedSize(
+                        duration: transitionDuration,
+                        curve: curve,
+                        alignment: Alignment.centerLeft,
+                        child: isSelected
+                            ? Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Text(
+                                  entries[index].$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: iconColor,
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                );
+
+                if (isSelected) {
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      controller.animateTo(index, duration: duration, curve: curve);
-                    },
-                    child: AnimatedContainer(
-                      duration: duration,
-                      curve: curve,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isSelected ? 14 : 10,
-                        vertical: 6,
-                      ),
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? theme.colorScheme.primary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(entries[index].$1, size: 20, color: iconColor),
-                          AnimatedSize(
-                            duration: duration,
-                            curve: curve,
-                            child: isSelected
-                                ? Padding(
-                                    padding: const EdgeInsets.only(left: 6),
-                                    child: Text(
-                                      entries[index].$2,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: iconColor,
-                                      ),
-                                    ),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ),
-                    ),
+                    onTap: handleTap,
+                    child: content,
                   );
-                }),
-              );
-            },
-          ),
+                }
+                return Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: handleTap,
+                    child: Center(child: content),
+                  ),
+                );
+              }),
+            );
+          },
         ),
       ),
     );

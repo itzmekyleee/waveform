@@ -10,7 +10,6 @@ import '../../theme/tokens.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/album_art.dart';
 import '../../widgets/empty_state.dart';
-import '../../widgets/player_bar.dart';
 import '../../widgets/pressable_scale.dart';
 import '../../widgets/song_action_menu.dart';
 import '../../widgets/song_tile.dart';
@@ -29,7 +28,6 @@ class ArtistsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
-    final player = context.read<PlayerProvider>();
     final rawQuery = searchQuery.text.trim();
     final query = rawQuery.toLowerCase();
 
@@ -57,37 +55,16 @@ class ArtistsScreen extends StatelessWidget {
       );
     }
 
-    final featuredName = query.isEmpty
-        ? _featuredArtist(artists, songMap)
-        : null;
-
-    Widget? header;
+    Widget header;
     if (query.isNotEmpty) {
       header = _ArtistSearchSummary(count: artists.length, query: rawQuery);
     } else {
-      final featuredSongs = songMap[featuredName] ?? const <Song>[];
-      header = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-            child: _FeaturedArtistCard(
-              artistName: featuredName!,
-              songs: featuredSongs,
-              onOpen: () => _openArtist(context, featuredName, featuredSongs),
-              onPlayAll: () => player.playSongList(featuredSongs),
-              onShuffle: () =>
-                  player.playSongList(featuredSongs, shuffle: true),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-            child: _SectionLabel(
-              label: 'All artists',
-              trailing: '${artists.length}',
-            ),
-          ),
-        ],
+      header = Padding(
+        padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
+        child: _SectionLabel(
+          label: 'All artists',
+          trailing: '${artists.length}',
+        ),
       );
     }
 
@@ -183,19 +160,6 @@ class ArtistsScreen extends StatelessWidget {
       ),
     );
   }
-}
-
-String _featuredArtist(List<String> artists, Map<String, List<Song>> songMap) {
-  var best = artists.first;
-  var bestCount = songMap[best]?.length ?? 0;
-  for (final artist in artists.skip(1)) {
-    final count = songMap[artist]?.length ?? 0;
-    if (count > bestCount) {
-      best = artist;
-      bestCount = count;
-    }
-  }
-  return best;
 }
 
 class _ArtistCard extends StatelessWidget {
@@ -394,267 +358,6 @@ class _ArtistAvatar extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _FeaturedArtistCard extends StatelessWidget {
-  final String artistName;
-  final List<Song> songs;
-  final VoidCallback onOpen;
-  final VoidCallback onPlayAll;
-  final VoidCallback onShuffle;
-
-  const _FeaturedArtistCard({
-    required this.artistName,
-    required this.songs,
-    required this.onOpen,
-    required this.onPlayAll,
-    required this.onShuffle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final titleColor = isDark
-        ? const Color(0xFFFFF7E6)
-        : const Color(0xFF3A2708);
-    final bodyColor = titleColor.withValues(alpha: 0.68);
-    final accent = isDark ? _amberBright : _amberLight;
-    final firstSong = songs.isNotEmpty ? songs.first : null;
-    final songCount = songs.length;
-    final albumCount = songs.map((s) => s.displayAlbum).toSet().length;
-    final total = songs.fold<Duration>(
-      Duration.zero,
-      (sum, song) => sum + song.duration,
-    );
-    final durationLabel = total.inHours > 0
-        ? '${total.inHours}h ${total.inMinutes.remainder(60)}m'
-        : total.inMinutes < 1
-        ? '${total.inSeconds}s'
-        : '${total.inMinutes} min';
-    final meta =
-        '$songCount ${songCount == 1 ? 'song' : 'songs'} · '
-        '$albumCount ${albumCount == 1 ? 'album' : 'albums'} · '
-        '$durationLabel';
-
-    final card = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? const [Color(0xFF332813), Color(0xFF15100A)]
-              : const [Color(0xFFFFFAEF), Color(0xFFF7E2B9)],
-        ),
-        border: Border.all(
-          color: accent.withValues(alpha: isDark ? 0.2 : 0.24),
-          width: 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.38)
-                : _amberDeep.withValues(alpha: 0.14),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -22,
-              top: -28,
-              child: Icon(
-                Icons.mic_rounded,
-                size: 132,
-                color: accent.withValues(alpha: isDark ? 0.08 : 0.1),
-              ),
-            ),
-            Positioned(
-              right: 22,
-              bottom: -56,
-              child: Container(
-                width: 136,
-                height: 136,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      accent.withValues(alpha: isDark ? 0.13 : 0.15),
-                      accent.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: isDark ? 0.14 : 0.12),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: accent.withValues(
-                              alpha: isDark ? 0.3 : 0.26,
-                            ),
-                            width: 0.7,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.auto_awesome_rounded,
-                              size: 10,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'FEATURED ARTIST',
-                              style: TextStyle(
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.3,
-                                color: accent,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        'View',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: titleColor.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 15,
-                        color: titleColor.withValues(alpha: 0.6),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  Row(
-                    children: [
-                      _ArtistAvatar(
-                        size: 60,
-                        artistName: artistName,
-                        song: firstSong,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              artistName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.4,
-                                height: 1.05,
-                                color: titleColor,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                height: 1.2,
-                                color: bodyColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: _HeroActionButton(
-                          icon: Icons.play_arrow_rounded,
-                          label: 'Play',
-                          primary: true,
-                          primaryGradient: const [_amberDeep, _amberDarkest],
-                          shadowColor: _amberDarkest.withValues(alpha: 0.4),
-                          secondaryText: isDark ? titleColor : _amberDeep,
-                          secondaryBorder: isDark
-                              ? Colors.white.withValues(alpha: 0.14)
-                              : _amberDeep.withValues(alpha: 0.2),
-                          onTap: onPlayAll,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: _HeroActionButton(
-                          icon: Icons.shuffle_rounded,
-                          label: 'Shuffle',
-                          primary: false,
-                          primaryGradient: const [_amberDeep, _amberDarkest],
-                          shadowColor: _amberDarkest.withValues(alpha: 0.4),
-                          secondaryText: isDark ? titleColor : _amberDeep,
-                          secondaryBorder: isDark
-                              ? Colors.white.withValues(alpha: 0.14)
-                              : _amberDeep.withValues(alpha: 0.2),
-                          onTap: onShuffle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    return TweenAnimationBuilder<double>(
-      key: const ValueKey('featured_artist'),
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: AppHelpers.reduceMotion
-          ? Duration.zero
-          : const Duration(milliseconds: 420),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) {
-        return Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(0, 14 * (1 - value)),
-            child: child,
-          ),
-        );
-      },
-      child: PressableScale(onTap: onOpen, pressedScale: 0.985, child: card),
     );
   }
 }
