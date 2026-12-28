@@ -37,7 +37,7 @@ class PlaylistsScreen extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                _GradientButton(
+                _PrimaryActionButton(
                   icon: Icons.add_rounded,
                   label: 'New playlist',
                   onTap: () => _createPlaylist(context, playlistProvider),
@@ -393,78 +393,50 @@ class _SmartPlaylistCard extends StatelessWidget {
             ),
           ],
         ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Stack(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Positioned(
-                right: -20,
-                top: -24,
-                child: Container(
-                  width: 86,
-                  height: 86,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        gradient.first.withValues(alpha: isDark ? 0.22 : 0.16),
-                        gradient.first.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: gradient,
-                        ),
-                        borderRadius: BorderRadius.circular(11),
-                        boxShadow: [
-                          BoxShadow(
-                            color: gradient.last.withValues(alpha: 0.35),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Icon(smart.icon, size: 18, color: Colors.white),
-                    ),
-                    const Spacer(),
-                    Text(
-                      smart.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.1,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      smart.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.28,
-                        color: theme.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.85,
-                        ),
-                      ),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: gradient.first,
+                  borderRadius: BorderRadius.circular(11),
+                  boxShadow: [
+                    BoxShadow(
+                      color: gradient.first.withValues(alpha: 0.22),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
                     ),
                   ],
+                ),
+                child: Icon(smart.icon, size: 18, color: Colors.white),
+              ),
+              const Spacer(),
+              Text(
+                smart.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.1,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                smart.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.28,
+                  color: theme.colorScheme.onSurfaceVariant.withValues(
+                    alpha: 0.85,
+                  ),
                 ),
               ),
             ],
@@ -475,13 +447,13 @@ class _SmartPlaylistCard extends StatelessWidget {
   }
 }
 
-class _GradientButton extends StatelessWidget {
+class _PrimaryActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool expanded;
 
-  const _GradientButton({
+  const _PrimaryActionButton({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -490,6 +462,7 @@ class _GradientButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final button = PressableScale(
       onTap: onTap,
       pressedScale: 0.96,
@@ -497,15 +470,11 @@ class _GradientButton extends StatelessWidget {
         height: 38,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF3D4F8F), Color(0xFF2B3A67)],
-          ),
+          color: scheme.primary,
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF2B3A67).withValues(alpha: 0.35),
+              color: scheme.primary.withValues(alpha: 0.28),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -515,14 +484,14 @@ class _GradientButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 18, color: Colors.white),
+            Icon(icon, size: 18, color: scheme.onPrimary),
             const SizedBox(width: 5),
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: Colors.white,
+                color: scheme.onPrimary,
               ),
             ),
           ],
@@ -550,63 +519,42 @@ class _EmptyPlaylists extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? const [Color(0xFF141A2E), Color(0xFF0B0E18)]
-                : const [Color(0xFFF7F9FF), Color(0xFFE8EDFB)],
-          ),
+          color: isDark ? const Color(0xFF131419) : Colors.white,
           border: Border.all(
-            color: kPlaylistIndigoStart.withValues(alpha: isDark ? 0.18 : 0.2),
-            width: 0.8,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.07)
+                : Colors.black.withValues(alpha: 0.06),
+            width: 0.7,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Column(
           children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        kPlaylistIndigoStart.withValues(
-                          alpha: isDark ? 0.22 : 0.16,
-                        ),
-                        kPlaylistIndigoStart.withValues(alpha: 0),
-                      ],
-                    ),
+            Container(
+              width: 62,
+              height: 62,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.28),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
                   ),
-                ),
-                Container(
-                  width: 62,
-                  height: 62,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [kPlaylistIndigoStart, kPlaylistIndigoEnd],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: kPlaylistIndigoEnd.withValues(alpha: 0.4),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.queue_music_rounded,
-                    size: 28,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
+                ],
+              ),
+              child: Icon(
+                Icons.queue_music_rounded,
+                size: 28,
+                color: theme.colorScheme.onPrimary,
+              ),
             ),
             const SizedBox(height: 16),
             Text(
@@ -627,7 +575,7 @@ class _EmptyPlaylists extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            _GradientButton(
+            _PrimaryActionButton(
               icon: Icons.add_rounded,
               label: 'New playlist',
               expanded: true,

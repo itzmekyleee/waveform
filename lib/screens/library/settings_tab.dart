@@ -95,7 +95,7 @@ class _SettingsTabState extends State<SettingsTab>
     final isScanning = library.isScanning;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 90),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),

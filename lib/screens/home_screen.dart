@@ -1155,6 +1155,7 @@ class _HomeScreenState extends State<HomeScreen>
         final index = _visibleTabIndex;
         final title = _tabTitle(index);
         final subtitle = _tabSubtitle(index, library, playlistProvider);
+        final hasControls = index != 3 && index != 5;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1203,7 +1204,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               child: Padding(
                 key: ValueKey(subtitle),
-                padding: const EdgeInsets.only(top: 2, bottom: 10),
+                padding: EdgeInsets.only(top: 2, bottom: hasControls ? 16 : 10),
                 child: Text(
                   subtitle,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -1869,7 +1870,9 @@ class _TabSwitcherState extends State<_TabSwitcher>
 }
 
 /// Small floating bottom navigation for mobile. Shows label only for the
-/// active item; inactive items show just their icon.
+/// active item; inactive items show just their icon. Widths, colors and
+/// labels interpolate with the tab animation so both taps and swipes morph the
+/// pill smoothly instead of snapping.
 class _MobileBottomNav extends StatelessWidget {
   final TabController controller;
   final List<(IconData, String)> entries;
@@ -1887,22 +1890,25 @@ class _MobileBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final scheme = theme.colorScheme;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
     final animation = controller.animation;
     final listenable = animation == null
         ? controller
         : Listenable.merge([controller, animation]);
+    const selectedWeight = 1.6;
+    final totalWeight = entries.length + selectedWeight;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 0, 12, bottomPadding > 0 ? 6 : 8),
+      padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset + 10),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
           color: isDark
               ? const Color(0xFF2C2C2E).withValues(alpha: 0.92)
               : Colors.white.withValues(alpha: 0.95),
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(30),
           border: Border.all(
             color: isDark
                 ? Colors.white.withValues(alpha: 0.09)
@@ -1920,83 +1926,100 @@ class _MobileBottomNav extends StatelessWidget {
         child: AnimatedBuilder(
           animation: listenable,
           builder: (context, _) {
-            final selectedIndex =
-                controller.indexIsChanging || animation == null
-                ? controller.index
-                : animation.value.round().clamp(0, entries.length - 1);
-            final transitionDuration = controller.indexIsChanging
-                ? duration
-                : const Duration(milliseconds: 140);
+            final position = (animation?.value ?? controller.index.toDouble())
+                .clamp(0.0, entries.length - 1.0);
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                return Row(
+                  children: List.generate(entries.length, (index) {
+                    final selection = (1.0 - (position - index).abs()).clamp(
+                      0.0,
+                      1.0,
+                    );
+                    final eased = Curves.easeOutCubic.transform(selection);
+                    final itemWidth =
+                        width * (1 + selectedWeight * selection) / totalWeight;
+                    final iconColor =
+                        Color.lerp(
+                          scheme.onSurfaceVariant,
+                          scheme.onPrimary,
+                          eased,
+                        )!;
 
-            return Row(
-              children: List.generate(entries.length, (index) {
-                final isSelected = selectedIndex == index;
-                final iconColor = isSelected
-                    ? theme.colorScheme.onPrimary
-                    : theme.colorScheme.onSurfaceVariant;
-
-                void handleTap() {
-                  HapticFeedback.lightImpact();
-                  controller.animateTo(index, duration: duration, curve: curve);
-                }
-
-                final content = AnimatedContainer(
-                  duration: transitionDuration,
-                  curve: curve,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isSelected ? 12 : 4,
-                    vertical: 6,
-                  ),
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? theme.colorScheme.primary
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(entries[index].$1, size: 20, color: iconColor),
-                      AnimatedSize(
-                        duration: transitionDuration,
+                    void handleTap() {
+                      HapticFeedback.lightImpact();
+                      controller.animateTo(
+                        index,
+                        duration: duration,
                         curve: curve,
-                        alignment: Alignment.centerLeft,
-                        child: isSelected
-                            ? Padding(
-                                padding: const EdgeInsets.only(left: 6),
-                                child: Text(
-                                  entries[index].$2,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: iconColor,
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
-                );
+                      );
+                    }
 
-                if (isSelected) {
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: handleTap,
-                    child: content,
-                  );
-                }
-                return Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: handleTap,
-                    child: Center(child: content),
-                  ),
+                    return SizedBox(
+                      width: itemWidth,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: handleTap,
+                        child: Center(
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 4 + 4 * selection,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.primary.withValues(alpha: eased),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: eased > 0.01
+                                  ? [
+                                      BoxShadow(
+                                        color: scheme.primary.withValues(
+                                          alpha: 0.26 * eased,
+                                        ),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  entries[index].$1,
+                                  size: 22,
+                                  color: iconColor,
+                                ),
+                                if (selection > 0.001)
+                                  ClipRect(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: selection,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(left: 5),
+                                        child: Text(
+                                          entries[index].$2,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          overflow: TextOverflow.clip,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: iconColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
                 );
-              }),
+              },
             );
           },
         ),
