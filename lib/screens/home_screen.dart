@@ -1277,7 +1277,7 @@ class _HomeScreenState extends State<HomeScreen>
       child: (!showSearch && !showSort)
           ? const SizedBox.shrink()
           : Padding(
-              padding: const EdgeInsets.fromLTRB(0, 0, 0, 0),
+              padding: const EdgeInsets.only(bottom: 10),
               child: Row(
                 children: [
                   if (showSearch)
@@ -1896,7 +1896,7 @@ class _MobileBottomNav extends StatelessWidget {
     final listenable = animation == null
         ? controller
         : Listenable.merge([controller, animation]);
-    const selectedWeight = 1.6;
+    const selectedWeight = 1.4;
     final totalWeight = entries.length + selectedWeight;
 
     return Padding(
@@ -1961,58 +1961,55 @@ class _MobileBottomNav extends StatelessWidget {
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: handleTap,
-                        child: Center(
-                          child: Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 4 + 4 * selection,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: scheme.primary.withValues(alpha: eased),
-                              borderRadius: BorderRadius.circular(22),
-                              boxShadow: eased > 0.01
-                                  ? [
-                                      BoxShadow(
-                                        color: scheme.primary.withValues(
-                                          alpha: 0.26 * eased,
-                                        ),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 3),
+                        child: Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: eased),
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: eased > 0.01
+                                ? [
+                                    BoxShadow(
+                                      color: scheme.primary.withValues(
+                                        alpha: 0.26 * eased,
                                       ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  entries[index].$1,
-                                  size: 22,
-                                  color: iconColor,
-                                ),
-                                if (selection > 0.001)
-                                  ClipRect(
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      widthFactor: selection,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(left: 5),
-                                        child: Text(
-                                          entries[index].$2,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          overflow: TextOverflow.clip,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: iconColor,
-                                          ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                entries[index].$1,
+                                size: 22,
+                                color: iconColor,
+                              ),
+                              if (selection > 0.001)
+                                ClipRect(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: selection,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 5),
+                                      child: Text(
+                                        entries[index].$2,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.clip,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: iconColor,
                                         ),
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
