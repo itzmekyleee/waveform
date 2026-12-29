@@ -20,6 +20,7 @@ import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/audio_enhancement_sheets.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/lyrics_controls.dart';
 import '../../widgets/playback_diagnostics_dialog.dart';
 import '../../widgets/song_actions_sheet.dart';
 import '../../widgets/song_tile.dart';
@@ -200,6 +201,25 @@ class _SettingsTabState extends State<SettingsTab>
               onTap: () {
                 HapticFeedback.lightImpact();
                 player.cycleRepeat();
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.lyrics_rounded,
+              iconColor: const Color(0xFF5BB8A6),
+              title: 'Lyrics',
+              subtitle:
+                  'Text size ${storage.lyricsFontSize.round()} pt • '
+                  '${storage.lyricsCacheCount} saved',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                showLyricsPreferencesSheet(
+                  context,
+                  onChanged: () {
+                    if (mounted) setState(() {});
+                  },
+                );
               },
             ),
           ],

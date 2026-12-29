@@ -1,4 +1,5 @@
 import 'package:hive/hive.dart';
+import '../models/lyrics_model.dart';
 import '../models/song_model.dart';
 import '../models/playlist_model.dart';
 import '../utils/constants.dart';
@@ -9,12 +10,14 @@ class StorageService {
   late Box<Song> _songBox;
   late Box<Playlist> _playlistBox;
   late Box<int> _favoritesBox;
+  late Box _lyricsBox;
 
   Future<void> init() async {
     _settingsBox = await Hive.openBox(AppConstants.settingsBox);
     _songBox = await Hive.openBox<Song>(AppConstants.songBox);
     _playlistBox = await Hive.openBox<Playlist>(AppConstants.playlistBox);
     _favoritesBox = await Hive.openBox<int>(AppConstants.favoritesBox);
+    _lyricsBox = await Hive.openBox(AppConstants.lyricsBox);
   }
 
   // Settings
@@ -209,6 +212,59 @@ class StorageService {
     if (overrides.remove(songOverrideKey(song)) != null) {
       await setSetting(AppConstants.settingMetadataOverrides, overrides);
     }
+  }
+
+  // Lyrics
+  LyricsCacheEntry? getLyricsEntry(String key) {
+    return LyricsCacheEntry.fromMap(_lyricsBox.get(key));
+  }
+
+  Future<void> saveLyricsEntry(String key, LyricsCacheEntry entry) async {
+    await _lyricsBox.put(key, entry.toMap());
+  }
+
+  Future<void> removeLyricsEntry(String key) async {
+    await _lyricsBox.delete(key);
+  }
+
+  Future<void> setLyricsOffset(String key, int offsetMs) async {
+    final entry = getLyricsEntry(key);
+    if (entry == null) return;
+    final clamped = offsetMs.clamp(
+      -AppConstants.lyricsMaxOffsetMs,
+      AppConstants.lyricsMaxOffsetMs,
+    );
+    await saveLyricsEntry(key, entry.copyWith(offsetMs: clamped));
+  }
+
+  int get lyricsCacheCount => _lyricsBox.length;
+
+  Future<void> clearLyricsCache() => _lyricsBox.clear();
+
+  double get lyricsFontSize {
+    final raw = getSetting(
+      AppConstants.settingLyricsFontSize,
+      defaultValue: AppConstants.lyricsDefaultFontSize,
+    );
+    final value = raw is num
+        ? raw.toDouble()
+        : AppConstants.lyricsDefaultFontSize;
+    return value
+        .clamp(
+          AppConstants.lyricsMinFontSize,
+          AppConstants.lyricsMaxFontSize,
+        )
+        .toDouble();
+  }
+
+  Future<void> setLyricsFontSize(double size) {
+    final clamped = size
+        .clamp(
+          AppConstants.lyricsMinFontSize,
+          AppConstants.lyricsMaxFontSize,
+        )
+        .toDouble();
+    return setSetting(AppConstants.settingLyricsFontSize, clamped);
   }
 
   /// Settings that are safe to carry across installs/devices. Transient queue

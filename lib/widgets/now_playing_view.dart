@@ -88,6 +88,9 @@ class NowPlayingView extends StatelessWidget {
   /// Rendered in the secondary row when provided.
   final VoidCallback? onToggleQueue;
 
+  /// Opens the lyrics panel when provided.
+  final VoidCallback? onShowLyrics;
+
   final EdgeInsets padding;
 
   const NowPlayingView({
@@ -103,6 +106,7 @@ class NowPlayingView extends StatelessWidget {
     this.onPrev,
     this.onNext,
     this.onToggleQueue,
+    this.onShowLyrics,
     this.padding = EdgeInsets.zero,
   });
 
@@ -131,6 +135,7 @@ class NowPlayingView extends StatelessWidget {
                 onPrev: onPrev,
                 onNext: onNext,
                 onToggleQueue: onToggleQueue,
+                onShowLyrics: onShowLyrics,
               ),
             );
           }
@@ -201,6 +206,7 @@ class NowPlayingComposition extends StatelessWidget {
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
   final VoidCallback? onToggleQueue;
+  final VoidCallback? onShowLyrics;
 
   const NowPlayingComposition({
     super.key,
@@ -213,6 +219,7 @@ class NowPlayingComposition extends StatelessWidget {
     this.onPrev,
     this.onNext,
     this.onToggleQueue,
+    this.onShowLyrics,
   });
 
   bool get _isSplit => layout == NowPlayingLayout.split;
@@ -599,6 +606,18 @@ class NowPlayingComposition extends StatelessWidget {
             ),
           ),
         ),
+        if (onShowLyrics != null)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onShowLyrics,
+            child: slot(
+              Icon(
+                Icons.lyrics_rounded,
+                size: iconSize,
+                color: Colors.white.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
         if (onToggleQueue != null)
           GestureDetector(
             behavior: HitTestBehavior.opaque,

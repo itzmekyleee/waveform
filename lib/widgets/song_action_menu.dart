@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/song_model.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
+import '../screens/lyrics_screen.dart';
 import '../screens/tag_editor_screen.dart';
 import 'add_to_playlist_sheet.dart';
 import 'app_toast.dart';
@@ -49,6 +50,11 @@ void showSongMenu(
         icon: Icons.playlist_add_rounded,
         label: 'Add to Playlist',
         onTap: () => showAddToPlaylistSheet(context, song),
+      ),
+      (
+        icon: Icons.lyrics_rounded,
+        label: 'Lyrics',
+        onTap: () => LyricsScreen.open(context, song),
       ),
       (
         icon: Icons.edit_note_rounded,

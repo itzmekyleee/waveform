@@ -1,48 +1,94 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:phosphor_icons/phosphor_icons.dart';
+
+import '../models/lyrics_model.dart';
 import '../models/song_model.dart';
 import '../providers/player_provider.dart';
+import '../services/file_transfer_service.dart';
 import '../services/lyrics_service.dart';
+import '../services/storage_service.dart';
+import '../utils/constants.dart';
+import 'app_toast.dart';
+import 'lyrics_controls.dart';
 
 class LyricsView extends StatefulWidget {
   final Song song;
-  const LyricsView({super.key, required this.song});
+  final VoidCallback? onBack;
+  final String backLabel;
+  final EdgeInsets padding;
+
+  const LyricsView({
+    super.key,
+    required this.song,
+    this.onBack,
+    this.backLabel = 'Now Playing',
+    this.padding = EdgeInsets.zero,
+  });
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
 }
 
+enum _LyricsErrorKind { notFound, failed }
+
 class _LyricsViewState extends State<LyricsView> {
-  List<LyricsLine> _lines = const [];
+  LyricsService? _service;
+  bool _initialized = false;
+  LyricsDocument? _document;
+  LyricsCacheEntry? _entry;
   bool _loading = true;
+  bool _busy = false;
+  bool _fromCache = false;
+  _LyricsErrorKind? _errorKind;
+  String? _errorMessage;
+  int _requestId = 0;
+  double _fontSize = AppConstants.lyricsDefaultFontSize;
+  int _offsetMs = 0;
   int _active = -1;
+  bool _needsInitialScroll = true;
+  List<GlobalKey> _lineKeys = const [];
   final ScrollController _scroll = ScrollController();
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    final storage = context.read<StorageService>();
+    _service = LyricsService(storage);
+    _fontSize = storage.lyricsFontSize;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   @override
-  void didUpdateWidget(covariant LyricsView old) {
-    super.didUpdateWidget(old);
-    if (old.song.id != widget.song.id) {
-      _lines = const [];
+  void didUpdateWidget(covariant LyricsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.song.id != widget.song.id ||
+        oldWidget.song.filePath != widget.song.filePath ||
+        oldWidget.song.contentUri != widget.song.contentUri) {
+      _requestId++;
+      _document = null;
+      _entry = null;
       _loading = true;
+      _busy = false;
+      _fromCache = false;
+      _errorKind = null;
+      _errorMessage = null;
+      _offsetMs = 0;
       _active = -1;
+      _needsInitialScroll = true;
+      _lineKeys = const [];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      });
       _load();
     }
-  }
-
-  Future<void> _load() async {
-    final lines = await LyricsService.fetch(widget.song.title, widget.song.artist);
-    if (!mounted) return;
-    setState(() {
-      _lines = lines;
-      _loading = false;
-    });
   }
 
   @override
@@ -51,58 +97,718 @@ class _LyricsViewState extends State<LyricsView> {
     super.dispose();
   }
 
+  Future<void> _load({bool forceOnline = false}) async {
+    final service = _service;
+    if (service == null) return;
+    final requestId = ++_requestId;
+    if (mounted) {
+      if (_document == null) {
+        if (!_loading || _errorKind != null || _busy) {
+          setState(() {
+            _loading = true;
+            _busy = false;
+            _errorKind = null;
+            _errorMessage = null;
+          });
+        }
+      } else if (forceOnline) {
+        setState(() => _busy = true);
+      }
+    }
+
+    try {
+      final result = await service.load(widget.song, forceOnline: forceOnline);
+      if (!mounted || requestId != _requestId) return;
+      if (result.status == LyricsLoadStatus.loaded && result.document != null) {
+        _applyLoaded(result);
+        return;
+      }
+
+      if (_document != null) {
+        setState(() => _busy = false);
+        final notFound = result.status == LyricsLoadStatus.notFound;
+        showAppToast(
+          context,
+          notFound
+              ? 'No new lyrics found online'
+              : (result.message ?? 'Could not refresh lyrics'),
+          icon: notFound
+              ? Icons.search_off_rounded
+              : Icons.error_outline_rounded,
+          severity: ToastSeverity.warning,
+        );
+        return;
+      }
+
+      setState(() {
+        _loading = false;
+        _busy = false;
+        _errorKind = result.status == LyricsLoadStatus.notFound
+            ? _LyricsErrorKind.notFound
+            : _LyricsErrorKind.failed;
+        _errorMessage = result.message;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _requestId) return;
+      if (_document != null) {
+        setState(() => _busy = false);
+        showAppToast(
+          context,
+          'Could not refresh lyrics',
+          icon: Icons.error_outline_rounded,
+          severity: ToastSeverity.warning,
+        );
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _busy = false;
+        _errorKind = _LyricsErrorKind.failed;
+        _errorMessage = "Couldn't load lyrics.";
+      });
+    }
+  }
+
+  void _applyLoaded(LyricsLoadResult result) {
+    final document = result.document;
+    if (document == null) return;
+    setState(() {
+      _document = document;
+      _entry = result.entry;
+      _offsetMs = result.entry?.offsetMs ?? 0;
+      _fromCache = result.fromCache;
+      _loading = false;
+      _busy = false;
+      _errorKind = null;
+      _errorMessage = null;
+      _active = -1;
+      _needsInitialScroll = true;
+      _lineKeys = List<GlobalKey>.generate(
+        document.lines.length,
+        (_) => GlobalKey(),
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
+  Future<void> _pickLrc() async {
+    if (_busy) return;
+    try {
+      final file = await FileTransferService.pickTextFile(
+        dialogTitle: 'Choose a .lrc lyrics file',
+      );
+      if (file == null || !mounted) return;
+      final service = _service;
+      if (service == null) return;
+      final result = await service.importLrcBytes(widget.song, file.bytes);
+      if (!mounted) return;
+      _applyLoaded(result);
+      showAppToast(
+        context,
+        'Lyrics loaded from ${file.name}',
+        icon: Icons.lyrics_rounded,
+        severity: ToastSeverity.success,
+      );
+    } on LyricsFormatException catch (error) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        error.message,
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        'Could not load that lyrics file',
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    }
+  }
+
+  void _setFontSize(double value) {
+    final clamped = clampLyricsFontSize(value);
+    setState(() => _fontSize = clamped);
+    final service = _service;
+    if (service != null) unawaited(service.setFontSize(clamped));
+  }
+
+  void _setOffset(int value) {
+    final clamped = clampLyricsOffset(value);
+    if (clamped == _offsetMs) return;
+    setState(() {
+      _offsetMs = clamped;
+      _entry = _entry?.copyWith(offsetMs: clamped);
+      _needsInitialScroll = false;
+    });
+    final service = _service;
+    if (service != null) unawaited(service.setOffset(widget.song, clamped));
+  }
+
+  void _showControls() {
+    showLyricsControlsSheet(
+      context,
+      hasSyncedLyrics: _document?.hasSyncedLines ?? false,
+      fontSize: _fontSize,
+      offsetMs: _offsetMs,
+      onFontSizeChanged: _setFontSize,
+      onOffsetChanged: _setOffset,
+    );
+  }
+
+  void _scrollToActiveLine(int index, {bool jump = false}) {
+    if (!mounted || index < 0 || index >= _lineKeys.length) return;
+    final target = _lineKeys[index].currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(
+      target,
+      alignment: 0.35,
+      duration: jump ? Duration.zero : const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  String _subtitle() {
+    if (_loading && _document == null) return 'Finding lyrics…';
+    final document = _document;
+    if (document == null) {
+      if (_errorKind == _LyricsErrorKind.notFound) return 'No lyrics found';
+      if (_errorKind == _LyricsErrorKind.failed) return 'Lyrics unavailable';
+      return 'Lyrics';
+    }
+    if (document.instrumental) return 'Instrumental track';
+    final kind = document.hasSyncedLines ? 'Synced' : 'Plain text';
+    final source = _entry?.source.label ?? 'Saved offline';
+    final parts = <String>[kind, source];
+    if (_fromCache && _entry?.source == LyricsSource.network) {
+      parts.add('Saved offline');
+    }
+    if (_offsetMs != 0 && document.hasSyncedLines) {
+      parts.add('Offset ${formatLyricsOffset(_offsetMs)}');
+    }
+    return parts.join(' • ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerProvider>();
-    final pos = player.position;
-    // find active line
-    var active = -1;
-    for (var i = 0; i < _lines.length; i++) {
-      if (pos >= _lines[i].time) {
-        active = i;
-      } else {
-        break;
-      }
-    }
+    final document = _document;
+    final active = document != null && document.hasSyncedLines
+        ? document.activeLineIndex(player.position, userOffsetMs: _offsetMs)
+        : -1;
     if (active != _active) {
       _active = active;
-      if (active >= 0 && _scroll.hasClients) {
-        final offset = (active * 44.0).clamp(0.0, _scroll.position.maxScrollExtent);
-        _scroll.animateTo(offset, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+      if (active >= 0) {
+        final jump = _needsInitialScroll;
+        _needsInitialScroll = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _scrollToActiveLine(active, jump: jump);
+        });
       }
     }
 
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_lines.isEmpty) {
-      return const Center(child: Text('No synced lyrics available'));
-    }
+    return Padding(
+      padding: widget.padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(context),
+          Expanded(child: _buildBody(context, document, active)),
+        ],
+      ),
+    );
+  }
 
-    return ListView.builder(
-      controller: _scroll,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      itemCount: _lines.length,
-      itemBuilder: (ctx, i) {
-        final isActive = i == _active;
-        return GestureDetector(
-          onTap: () => player.seek(_lines[i].time),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 200),
-              style: TextStyle(
-                fontSize: isActive ? 18 : 15,
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                color: isActive
-                    ? Theme.of(context).colorScheme.onSurface
-                    : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-              ),
-              child: Text(_lines[i].text),
+  Widget _buildHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 0, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Lyrics',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _subtitle(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white.withValues(alpha: 0.58),
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-      },
+          if (_busy)
+            Padding(
+              padding: const EdgeInsets.only(right: 2),
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: Colors.white.withValues(alpha: 0.8),
+                ),
+              ),
+            ),
+          _LyricsIconButton(
+            icon: Icons.upload_file_rounded,
+            tooltip: 'Load .lrc file',
+            onTap: _busy ? null : _pickLrc,
+          ),
+          _LyricsIconButton(
+            icon: Icons.tune_rounded,
+            tooltip: 'Timing & text size',
+            onTap: _showControls,
+          ),
+          _LyricsIconButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Retry online',
+            onTap: _busy ? null : () => _load(forceOnline: true),
+          ),
+          if (widget.onBack != null) ...[
+            const SizedBox(width: 6),
+            _LyricsClosePill(label: widget.backLabel, onTap: widget.onBack!),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    LyricsDocument? document,
+    int active,
+  ) {
+    if (_loading && document == null) {
+      return const _LyricsLoadingState();
+    }
+    if (document == null) {
+      return _LyricsErrorState(
+        kind: _errorKind ?? _LyricsErrorKind.failed,
+        message: _errorMessage,
+        busy: _busy,
+        onRetry: () => _load(forceOnline: true),
+        onImport: _pickLrc,
+      );
+    }
+    if (document.instrumental) {
+      return const _LyricsInstrumentalState();
+    }
+    if (document.hasSyncedLines) {
+      return _buildSyncedLyrics(context, document, active);
+    }
+    if (document.hasPlainLyrics) {
+      return _buildPlainLyrics(document);
+    }
+    return _LyricsErrorState(
+      kind: _LyricsErrorKind.notFound,
+      message: 'No lyrics were found in this file.',
+      busy: _busy,
+      onRetry: () => _load(forceOnline: true),
+      onImport: _pickLrc,
+    );
+  }
+
+  Widget _buildSyncedLyrics(
+    BuildContext context,
+    LyricsDocument document,
+    int active,
+  ) {
+    return SingleChildScrollView(
+      controller: _scroll,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      padding: const EdgeInsets.fromLTRB(8, 14, 8, 64),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < document.lines.length; i++)
+            _LyricLineTile(
+              key: i < _lineKeys.length ? _lineKeys[i] : null,
+              text: document.lines[i].text,
+              active: i == active,
+              fontSize: _fontSize,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                context.read<PlayerProvider>().seek(
+                  document.effectiveTime(
+                    document.lines[i],
+                    userOffsetMs: _offsetMs,
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlainLyrics(LyricsDocument document) {
+    return SingleChildScrollView(
+      controller: _scroll,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 64),
+      child: Text(
+        document.plainText ?? '',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: _fontSize + 2,
+          height: 1.65,
+          fontWeight: FontWeight.w500,
+          color: Colors.white.withValues(alpha: 0.82),
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricLineTile extends StatelessWidget {
+  final String text;
+  final bool active;
+  final double fontSize;
+  final VoidCallback onTap;
+
+  const _LyricLineTile({
+    super.key,
+    required this.text,
+    required this.active,
+    required this.fontSize,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: active
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          style: TextStyle(
+            fontSize: active ? fontSize + 3 : fontSize,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            height: 1.32,
+            letterSpacing: active ? -0.2 : -0.05,
+            color: active ? Colors.white : Colors.white.withValues(alpha: 0.48),
+          ),
+          child: Text(text),
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricsLoadingState extends StatelessWidget {
+  const _LyricsLoadingState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: Colors.white.withValues(alpha: 0.75),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Finding lyrics…',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: Colors.white.withValues(alpha: 0.58),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LyricsInstrumentalState extends StatelessWidget {
+  const _LyricsInstrumentalState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.09),
+              ),
+              child: Icon(
+                Icons.music_note_rounded,
+                size: 32,
+                color: Colors.white.withValues(alpha: 0.7),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Instrumental track',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'This song has no lyrics.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.white.withValues(alpha: 0.55),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricsErrorState extends StatelessWidget {
+  final _LyricsErrorKind kind;
+  final String? message;
+  final bool busy;
+  final VoidCallback onRetry;
+  final VoidCallback onImport;
+
+  const _LyricsErrorState({
+    required this.kind,
+    required this.message,
+    required this.busy,
+    required this.onRetry,
+    required this.onImport,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final notFound = kind == _LyricsErrorKind.notFound;
+    final title = notFound ? 'No lyrics yet' : 'Lyrics unavailable';
+    final detail = message?.trim().isNotEmpty == true
+        ? message!
+        : notFound
+        ? 'Waveform couldn’t find lyrics for this track. Try again or load '
+              'a .lrc file.'
+        : 'Check your connection and try again, or load a .lrc file from '
+              'your device.';
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 70,
+              height: 70,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.09),
+              ),
+              child: Icon(
+                notFound ? Icons.lyrics_outlined : Icons.cloud_off_rounded,
+                size: 31,
+                color: Colors.white.withValues(alpha: 0.68),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              detail,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: Colors.white.withValues(alpha: 0.56),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('lyrics_retry'),
+                  onPressed: busy ? null : onRetry,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(notFound ? 'Try again' : 'Retry'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('lyrics_import'),
+                  onPressed: busy ? null : onImport,
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: const Text('Load .lrc'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.24),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricsIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  const _LyricsIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Semantics(
+          button: true,
+          label: tooltip,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                size: 18,
+                color: Colors.white.withValues(
+                  alpha: onTap == null ? 0.3 : 0.75,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricsClosePill extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _LyricsClosePill({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              PhosphorIconsBold.caretLeft,
+              size: 14,
+              color: Colors.white.withValues(alpha: 0.7),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.7),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

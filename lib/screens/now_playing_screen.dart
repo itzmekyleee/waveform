@@ -11,6 +11,7 @@ import '../providers/player_provider.dart';
 import '../services/audio_handler.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
+import '../widgets/lyrics_view.dart';
 import '../widgets/now_playing_view.dart';
 import '../widgets/queue_actions_sheet.dart';
 import '../widgets/queue_list.dart';
@@ -25,6 +26,7 @@ class NowPlayingScreen extends StatefulWidget {
 class _NowPlayingScreenState extends State<NowPlayingScreen>
     with TickerProviderStateMixin {
   bool _showQueue = false;
+  bool _showLyrics = false;
   bool _routeAnimating = false;
   Animation<double>? _routeAnimation;
 
@@ -235,14 +237,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   }
 
   void _onVertDragUpdate(DragUpdateDetails details) {
-    if (_vertSettleController.isAnimating || _showQueue) return;
+    if (_vertSettleController.isAnimating || _showQueue || _showLyrics) {
+      return;
+    }
     final next = _vertOffset.value + details.delta.dy;
     if (next < 0) return;
     _vertOffset.value = next;
   }
 
   void _onVertDragEnd(DragEndDetails details) {
-    if (_vertSettleController.isAnimating || _showQueue) return;
+    if (_vertSettleController.isAnimating || _showQueue || _showLyrics) return;
     final velocity =
         details.primaryVelocity ?? details.velocity.pixelsPerSecond.dy;
     final shouldDismiss =
@@ -432,13 +436,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 
                           return Column(
                             children: [
-                              if (!_showQueue)
+                              if (!_showQueue && !_showLyrics)
                                 _buildDismissChrome(split: split),
                               Expanded(
                                 child: _SectionSwitcher(
-                                  section: _showQueue ? 1 : 0,
+                                  section: _showQueue
+                                      ? 1
+                                      : (_showLyrics ? 2 : 0),
                                   child: _showQueue
                                       ? _buildQueuePanel(player)
+                                      : _showLyrics
+                                      ? _buildLyricsPanel(
+                                          _displayedSong ?? song,
+                                        )
                                       : LayoutBuilder(
                                           builder: (context, inner) {
                                             _viewportWidth =
@@ -467,8 +477,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                                                 onNext: () =>
                                                     _commit(player, 1),
                                                 onToggleQueue: () => setState(
-                                                  () => _showQueue = true,
+                                                  () {
+                                                    _showLyrics = false;
+                                                    _showQueue = true;
+                                                  },
                                                 ),
+                                                onShowLyrics: () =>
+                                                    setState(() {
+                                                      _showQueue = false;
+                                                      _showLyrics = true;
+                                                    }),
                                                 padding: EdgeInsets.only(
                                                   left: padding.left,
                                                   right: padding.right,
@@ -490,6 +508,23 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 ),
               ),
             ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLyricsPanel(Song song) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide =
+            constraints.maxWidth >= AppConstants.nowPlayingSplitMinWidth;
+        final gutter = wide ? 32.0 : 16.0;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 12),
+          child: LyricsView(
+            song: song,
+            onBack: () => setState(() => _showLyrics = false),
           ),
         );
       },

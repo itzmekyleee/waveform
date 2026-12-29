@@ -12,6 +12,7 @@ import '../services/permission_service.dart';
 import '../main.dart' show audioServiceInitError;
 import '../models/song_model.dart';
 import '../theme/tokens.dart';
+import '../widgets/lyrics_view.dart';
 import '../widgets/player_bar.dart';
 import '../widgets/song_actions_sheet.dart';
 import '../widgets/now_playing_view.dart';
@@ -49,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen>
   static const _nowPlayingSwitchDuration = Duration(milliseconds: 360);
 
   bool _nowPlayingActive = false;
+  bool _wideShowLyrics = false;
   late final AnimationController _queueSidebarController;
   late final Animation<double> _queueSidebarAnimation;
 
@@ -310,7 +312,10 @@ class _HomeScreenState extends State<HomeScreen>
     final showQueueSidebar = storage.showQueueSidebar;
     _resetWideCarousel();
     _wideDisplayedSong = context.read<PlayerProvider>().currentSong;
-    setState(() => _nowPlayingActive = true);
+    setState(() {
+      _wideShowLyrics = false;
+      _nowPlayingActive = true;
+    });
     if (showQueueSidebar) {
       _queueSidebarController.forward();
     }
@@ -320,7 +325,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (!_nowPlayingActive) return;
     _queueSidebarController.reverse();
     _resetWideCarousel();
-    setState(() => _nowPlayingActive = false);
+    setState(() {
+      _wideShowLyrics = false;
+      _nowPlayingActive = false;
+    });
   }
 
   /// Keeps the carousel in step with song changes that did not come from a
@@ -505,11 +513,11 @@ class _HomeScreenState extends State<HomeScreen>
       MediaQuery.of(context).size.height * 0.3;
 
   void _onWideVertDragStart(DragStartDetails details) {
-    if (_wideVertSettleController.isAnimating) return;
+    if (_wideVertSettleController.isAnimating || _wideShowLyrics) return;
   }
 
   void _onWideVertDragUpdate(DragUpdateDetails details) {
-    if (_wideVertSettleController.isAnimating) return;
+    if (_wideVertSettleController.isAnimating || _wideShowLyrics) return;
     final delta = details.delta.dy;
     var newVal = _wideVertOffset.value + delta;
     if (newVal < 0) return;
@@ -517,7 +525,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _onWideVertDragEnd(DragEndDetails details) {
-    if (_wideVertSettleController.isAnimating) return;
+    if (_wideVertSettleController.isAnimating || _wideShowLyrics) return;
     final velocity =
         details.primaryVelocity ?? details.velocity.pixelsPerSecond.dy;
     final fastFlick = velocity > 900;
@@ -928,9 +936,13 @@ class _HomeScreenState extends State<HomeScreen>
       child: SizedBox.expand(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: _onWideVertDragStart,
-          onVerticalDragUpdate: _onWideVertDragUpdate,
-          onVerticalDragEnd: _onWideVertDragEnd,
+          onVerticalDragStart: _wideShowLyrics
+              ? null
+              : _onWideVertDragStart,
+          onVerticalDragUpdate: _wideShowLyrics
+              ? null
+              : _onWideVertDragUpdate,
+          onVerticalDragEnd: _wideShowLyrics ? null : _onWideVertDragEnd,
           child: Stack(
             children: [
               Positioned.fill(child: _buildNowPlayingBackdrop(theme, song)),
@@ -943,7 +955,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     child: Column(
                       children: [
-                        _buildWideDismissChevron(),
+                        if (!_wideShowLyrics) _buildWideDismissChevron(),
                         Expanded(
                           child: _buildWidePlayerPane(theme, player, displayed),
                         ),
@@ -992,7 +1004,8 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                   child: Column(
                     children: [
-                      _buildWideDismissChevron(centered: false),
+                      if (!_wideShowLyrics)
+                        _buildWideDismissChevron(centered: false),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1000,9 +1013,15 @@ class _HomeScreenState extends State<HomeScreen>
                             Expanded(
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onVerticalDragStart: _onWideVertDragStart,
-                                onVerticalDragUpdate: _onWideVertDragUpdate,
-                                onVerticalDragEnd: _onWideVertDragEnd,
+                                onVerticalDragStart: _wideShowLyrics
+                                    ? null
+                                    : _onWideVertDragStart,
+                                onVerticalDragUpdate: _wideShowLyrics
+                                    ? null
+                                    : _onWideVertDragUpdate,
+                                onVerticalDragEnd: _wideShowLyrics
+                                    ? null
+                                    : _onWideVertDragEnd,
                                 child: _buildWidePlayerPane(
                                   theme,
                                   player,
@@ -1123,6 +1142,16 @@ class _HomeScreenState extends State<HomeScreen>
     PlayerProvider player,
     Song displayed,
   ) {
+    if (_wideShowLyrics) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+        child: LyricsView(
+          song: displayed,
+          onBack: () => setState(() => _wideShowLyrics = false),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, pane) {
         _widePaneWidth = pane.maxWidth;
@@ -1147,6 +1176,9 @@ class _HomeScreenState extends State<HomeScreen>
               final storage = context.read<StorageService>();
               storage.setShowQueueSidebar(!storage.showQueueSidebar);
             },
+            onShowLyrics: () => setState(() {
+              _wideShowLyrics = true;
+            }),
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           ),
         );
