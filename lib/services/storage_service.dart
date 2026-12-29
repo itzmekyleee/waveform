@@ -85,6 +85,75 @@ class StorageService {
   Future<void> clearRecentSearches() =>
       setSetting(AppConstants.settingRecentSearches, <String>[]);
 
+  bool get equalizerEnabled =>
+      getSetting(AppConstants.settingEqualizerEnabled, defaultValue: false);
+  Future<void> setEqualizerEnabled(bool v) =>
+      setSetting(AppConstants.settingEqualizerEnabled, v);
+
+  String get equalizerPreset => getSetting(
+    AppConstants.settingEqualizerPreset,
+    defaultValue: 'Flat',
+  );
+  Future<void> setEqualizerPreset(String v) =>
+      setSetting(AppConstants.settingEqualizerPreset, v);
+
+  List<double> get equalizerGains {
+    final raw = getSetting(AppConstants.settingEqualizerGains) as List?;
+    if (raw == null) return [];
+    return raw.map((value) => (value as num).toDouble()).toList();
+  }
+
+  Future<void> setEqualizerGains(List<double> gains) =>
+      setSetting(AppConstants.settingEqualizerGains, gains);
+
+  List<double> get equalizerFrequencies {
+    final raw = getSetting(AppConstants.settingEqualizerFrequencies) as List?;
+    if (raw == null) return [];
+    return raw.map((value) => (value as num).toDouble()).toList();
+  }
+
+  Future<void> setEqualizerFrequencies(List<double> frequencies) =>
+      setSetting(AppConstants.settingEqualizerFrequencies, frequencies);
+
+  bool get gaplessEnabled =>
+      getSetting(AppConstants.settingGaplessEnabled, defaultValue: true);
+  Future<void> setGaplessEnabled(bool v) =>
+      setSetting(AppConstants.settingGaplessEnabled, v);
+
+  int get crossfadeSeconds => getSetting(
+    AppConstants.settingCrossfadeSeconds,
+    defaultValue: 0,
+  );
+  Future<void> setCrossfadeSeconds(int v) =>
+      setSetting(AppConstants.settingCrossfadeSeconds, v);
+
+  bool get replayGainEnabled => getSetting(
+    AppConstants.settingReplayGainEnabled,
+    defaultValue: false,
+  );
+  Future<void> setReplayGainEnabled(bool v) =>
+      setSetting(AppConstants.settingReplayGainEnabled, v);
+
+  double get playbackSpeed {
+    final raw = getSetting(AppConstants.settingPlaybackSpeed, defaultValue: 1.0);
+    return (raw as num).toDouble();
+  }
+
+  Future<void> setPlaybackSpeed(double v) =>
+      setSetting(AppConstants.settingPlaybackSpeed, v);
+
+  double get pitch {
+    final raw = getSetting(AppConstants.settingPitch, defaultValue: 1.0);
+    return (raw as num).toDouble();
+  }
+
+  Future<void> setPitch(double v) => setSetting(AppConstants.settingPitch, v);
+
+  bool get skipSilence =>
+      getSetting(AppConstants.settingSkipSilence, defaultValue: false);
+  Future<void> setSkipSilence(bool v) =>
+      setSetting(AppConstants.settingSkipSilence, v);
+
   // Songs
   List<Song> getAllSongs() => _songBox.values.toList();
 

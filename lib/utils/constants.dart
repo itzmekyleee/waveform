@@ -22,8 +22,19 @@ class AppConstants {
   static const String settingHideSidebarOnNowPlaying = 'hide_sidebar_on_now_playing';
   static const String settingAccentColor = 'accent_color';
   static const String settingRecentSearches = 'recent_searches';
+  static const String settingEqualizerEnabled = 'equalizer_enabled';
+  static const String settingEqualizerPreset = 'equalizer_preset';
+  static const String settingEqualizerGains = 'equalizer_gains';
+  static const String settingEqualizerFrequencies = 'equalizer_frequencies';
+  static const String settingGaplessEnabled = 'gapless_enabled';
+  static const String settingCrossfadeSeconds = 'crossfade_seconds';
+  static const String settingReplayGainEnabled = 'replay_gain_enabled';
+  static const String settingPlaybackSpeed = 'playback_speed';
+  static const String settingPitch = 'pitch';
+  static const String settingSkipSilence = 'skip_silence';
 
   static const int maxRecentSearches = 8;
+  static const List<int> crossfadeSecondsOptions = [0, 2, 4, 6, 8];
 
   static const int hiveSongTypeId = 0;
   static const int hivePlaylistTypeId = 1;

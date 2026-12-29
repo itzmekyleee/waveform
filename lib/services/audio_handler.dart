@@ -8,6 +8,8 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/playlist_model.dart';
 import '../models/song_model.dart';
+import '../utils/equalizer_presets.dart';
+import 'replay_gain_service.dart';
 import 'storage_service.dart';
 
 /// Builds the queue for a playback request.
@@ -41,8 +43,13 @@ import 'storage_service.dart';
 /// lock screen, headset controls).
 class WaveformAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
-  final AudioPlayer _player = AudioPlayer();
+  final AndroidEqualizer _equalizer = AndroidEqualizer();
+  final AndroidLoudnessEnhancer _loudnessEnhancer =
+      AndroidLoudnessEnhancer();
+  final ReplayGainService _replayGainService = ReplayGainService();
   final StorageService _storage;
+  late final AudioPlayer _player;
+
   List<Song> _queue = [];
   int _currentIndex = -1;
   int _loadGeneration = 0;
@@ -50,12 +57,65 @@ class WaveformAudioHandler extends BaseAudioHandler
   bool _isShuffle = false;
   bool _sessionActive = false;
 
+  bool _equalizerEnabled = false;
+  String _equalizerPreset = EqualizerCurve.flatName;
+  List<double> _equalizerGains = const [];
+  List<double> _equalizerFrequencies = const [];
+  AndroidEqualizerParameters? _equalizerParameters;
+  Future<void>? _equalizerInitFuture;
+
+  bool _replayGainEnabled = false;
+  double _playbackSpeed = 1.0;
+  double _pitch = 1.0;
+  bool _skipSilence = false;
+
   AudioPlayer get player => _player;
   List<Song> get currentQueue => _queue;
   int get currentIndex => _currentIndex;
   Song? get currentSong => _currentIndex >= 0 && _currentIndex < _queue.length
       ? _queue[_currentIndex]
       : null;
+
+  /// Android effects (equalizer, loudness boost, pitch shift, skip silence)
+  /// are only wired up on Android.
+  bool get supportsAudioEffects => !kIsWeb && Platform.isAndroid;
+
+  bool get equalizerEnabled => _equalizerEnabled;
+  String get equalizerPreset => _equalizerPreset;
+  bool get equalizerDeviceReady => _equalizerParameters != null;
+  double get equalizerMinDb => _equalizerParameters?.minDecibels ?? -12.0;
+  double get equalizerMaxDb => _equalizerParameters?.maxDecibels ?? 12.0;
+
+  List<double> get equalizerFrequencies {
+    final params = _equalizerParameters;
+    if (params != null) {
+      return List<double>.unmodifiable(
+        params.bands.map((band) => band.centerFrequency),
+      );
+    }
+    if (_equalizerFrequencies.isNotEmpty) {
+      return List<double>.unmodifiable(_equalizerFrequencies);
+    }
+    return EqualizerCurve.fallbackFrequencies;
+  }
+
+  List<double> get equalizerGains {
+    final frequencies = equalizerFrequencies;
+    if (_equalizerGains.length == frequencies.length) {
+      return List<double>.unmodifiable(_equalizerGains);
+    }
+    return EqualizerCurve.gainsForPreset(
+      _equalizerPreset,
+      frequencies,
+      minDb: equalizerMinDb,
+      maxDb: equalizerMaxDb,
+    );
+  }
+
+  bool get replayGainEnabled => _replayGainEnabled;
+  double get playbackSpeed => _playbackSpeed;
+  double get pitch => _pitch;
+  bool get skipSilence => _skipSilence;
 
   final StreamController<List<Song>> _queueController =
       StreamController<List<Song>>.broadcast();
@@ -68,6 +128,21 @@ class WaveformAudioHandler extends BaseAudioHandler
   Stream<void> get libraryChanged => _libraryChangedController.stream;
 
   WaveformAudioHandler(this._storage) {
+    _equalizerEnabled = _storage.equalizerEnabled;
+    _equalizerPreset = _storage.equalizerPreset;
+    _equalizerGains = _storage.equalizerGains;
+    _equalizerFrequencies = _storage.equalizerFrequencies;
+    _replayGainEnabled = _storage.replayGainEnabled;
+    _playbackSpeed = _storage.playbackSpeed.clamp(0.5, 2.0).toDouble();
+    _pitch = _storage.pitch.clamp(0.5, 2.0).toDouble();
+    _skipSilence = _storage.skipSilence;
+    _player = AudioPlayer(
+      audioPipeline: supportsAudioEffects
+          ? AudioPipeline(
+              androidAudioEffects: [_equalizer, _loudnessEnhancer],
+            )
+          : null,
+    );
     _init();
   }
 
@@ -75,6 +150,35 @@ class WaveformAudioHandler extends BaseAudioHandler
     _isShuffle = _storage.shuffleMode;
     _player.playbackEventStream.listen(_onPlaybackEvent);
     _player.playingStream.listen((_) => _broadcastState());
+    unawaited(_applyInitialAudioSettings());
+  }
+
+  Future<void> _applyInitialAudioSettings() async {
+    try {
+      if (_playbackSpeed != 1.0) {
+        await _player.setSpeed(_playbackSpeed);
+      }
+    } catch (e) {
+      debugPrint('Initial speed error: $e');
+    }
+    if (supportsAudioEffects) {
+      try {
+        if (_pitch != 1.0) await _player.setPitch(_pitch);
+      } catch (e) {
+        debugPrint('Initial pitch error: $e');
+      }
+      try {
+        if (_skipSilence) await _player.setSkipSilenceEnabled(true);
+      } catch (e) {
+        debugPrint('Initial skip silence error: $e');
+      }
+      try {
+        await _equalizer.setEnabled(_equalizerEnabled);
+      } catch (e) {
+        debugPrint('Initial equalizer error: $e');
+      }
+      await _applyReplayGainForCurrentTrack();
+    }
   }
 
   void _onPlaybackEvent(PlaybackEvent event) {
@@ -84,6 +188,11 @@ class WaveformAudioHandler extends BaseAudioHandler
         _currentIndex = index;
         _syncCurrentTrackState();
       }
+    }
+    if (supportsAudioEffects &&
+        _equalizerParameters == null &&
+        event.processingState != ProcessingState.idle) {
+      unawaited(_ensureEqualizerParameters());
     }
     if (event.processingState == ProcessingState.completed) {
       handleNext();
@@ -148,6 +257,9 @@ class WaveformAudioHandler extends BaseAudioHandler
     }
     _queueController.add(_queue);
     _broadcastState();
+    if (supportsAudioEffects && _replayGainEnabled) {
+      unawaited(_applyReplayGainForCurrentTrack());
+    }
   }
 
   AudioProcessingState get _processingState {
@@ -290,6 +402,217 @@ class WaveformAudioHandler extends BaseAudioHandler
   /// Re-publishes playback state so the custom favorite icon stays in sync
   /// when the favorite is toggled from inside the app.
   void refreshMediaControls() => _broadcastState();
+
+  // ---- Audio enhancements ----
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final value = speed.clamp(0.5, 2.0).toDouble();
+    _playbackSpeed = value;
+    await _storage.setPlaybackSpeed(value);
+    try {
+      await _player.setSpeed(value);
+    } catch (e) {
+      debugPrint('setSpeed error: $e');
+    }
+  }
+
+  Future<void> setPitch(double pitch) async {
+    final value = pitch.clamp(0.5, 2.0).toDouble();
+    _pitch = value;
+    await _storage.setPitch(value);
+    if (!supportsAudioEffects) return;
+    try {
+      await _player.setPitch(value);
+    } catch (e) {
+      debugPrint('setPitch error: $e');
+    }
+  }
+
+  Future<void> setSkipSilence(bool enabled) async {
+    _skipSilence = enabled;
+    await _storage.setSkipSilence(enabled);
+    if (!supportsAudioEffects) return;
+    try {
+      await _player.setSkipSilenceEnabled(enabled);
+    } catch (e) {
+      debugPrint('setSkipSilence error: $e');
+    }
+  }
+
+  Future<void> setReplayGainEnabled(bool enabled) async {
+    _replayGainEnabled = enabled;
+    await _storage.setReplayGainEnabled(enabled);
+    if (!supportsAudioEffects) return;
+    await _applyReplayGainForCurrentTrack();
+  }
+
+  Future<void> setEqualizerEnabled(bool enabled) async {
+    _equalizerEnabled = enabled;
+    await _storage.setEqualizerEnabled(enabled);
+    if (!supportsAudioEffects) return;
+    try {
+      await _equalizer.setEnabled(enabled);
+    } catch (e) {
+      debugPrint('setEqualizerEnabled error: $e');
+    }
+    final params = _equalizerParameters;
+    if (params != null) {
+      await _applyEqualizerBands(params);
+    } else if (_player.processingState != ProcessingState.idle) {
+      await _ensureEqualizerParameters();
+    }
+  }
+
+  Future<void> setEqualizerState({
+    required String preset,
+    required List<double> gains,
+    required List<double> frequencies,
+  }) async {
+    _equalizerPreset = preset;
+    _equalizerGains = List<double>.from(gains);
+    _equalizerFrequencies = List<double>.from(frequencies);
+    await _storage.setEqualizerPreset(preset);
+    await _storage.setEqualizerGains(_equalizerGains);
+    await _storage.setEqualizerFrequencies(_equalizerFrequencies);
+    if (!supportsAudioEffects) return;
+    final params = _equalizerParameters;
+    if (params != null) {
+      await _applyEqualizerBands(params);
+    } else if (_player.processingState != ProcessingState.idle) {
+      await _ensureEqualizerParameters();
+    }
+  }
+
+  /// Returns the device equalizer parameters when the audio session is active,
+  /// or null when they are not available yet (for example before first play).
+  Future<AndroidEqualizerParameters?> loadEqualizerParameters() async {
+    if (!supportsAudioEffects) return null;
+    final cached = _equalizerParameters;
+    if (cached != null) {
+      await _applyEqualizerBands(cached);
+      return cached;
+    }
+    if (_player.processingState == ProcessingState.idle) return null;
+    await _ensureEqualizerParameters();
+    return _equalizerParameters;
+  }
+
+  Future<void> _ensureEqualizerParameters() {
+    if (!supportsAudioEffects) return Future.value();
+    if (_equalizerParameters != null) return Future.value();
+    return _equalizerInitFuture ??= _loadEqualizerParameters().whenComplete(
+      () => _equalizerInitFuture = null,
+    );
+  }
+
+  Future<void> _loadEqualizerParameters() async {
+    try {
+      final params = await _equalizer.parameters.timeout(
+        const Duration(seconds: 4),
+      );
+      _equalizerParameters = params;
+      await _applyEqualizerBands(params);
+    } catch (e) {
+      debugPrint('Equalizer parameters unavailable: $e');
+    }
+  }
+
+  Future<void> _applyEqualizerBands(AndroidEqualizerParameters params) async {
+    final deviceFrequencies = params.bands
+        .map((band) => band.centerFrequency)
+        .toList(growable: false);
+    final deviceGains = _gainsForDevice(params, deviceFrequencies);
+    for (var i = 0; i < params.bands.length && i < deviceGains.length; i++) {
+      try {
+        await params.bands[i].setGain(deviceGains[i]);
+      } catch (e) {
+        debugPrint('Equalizer band error: $e');
+      }
+    }
+    final changed =
+        !_sameDoubles(_equalizerFrequencies, deviceFrequencies) ||
+        !_sameDoubles(_equalizerGains, deviceGains);
+    _equalizerFrequencies = List<double>.from(deviceFrequencies);
+    _equalizerGains = List<double>.from(deviceGains);
+    if (changed) {
+      await _storage.setEqualizerFrequencies(_equalizerFrequencies);
+      await _storage.setEqualizerGains(_equalizerGains);
+    }
+  }
+
+  List<double> _gainsForDevice(
+    AndroidEqualizerParameters params,
+    List<double> deviceFrequencies,
+  ) {
+    final storedFrequencies = _equalizerFrequencies;
+    final storedGains = _equalizerGains;
+    List<double> gains;
+    if (storedGains.length == deviceFrequencies.length &&
+        storedFrequencies.length == deviceFrequencies.length &&
+        _sameFrequencies(storedFrequencies, deviceFrequencies)) {
+      gains = storedGains;
+    } else if (storedFrequencies.isNotEmpty &&
+        storedGains.length == storedFrequencies.length) {
+      gains = EqualizerCurve.mapGains(
+        fromFrequencies: storedFrequencies,
+        fromGains: storedGains,
+        toFrequencies: deviceFrequencies,
+        minDb: params.minDecibels,
+        maxDb: params.maxDecibels,
+      );
+    } else {
+      gains = EqualizerCurve.gainsForPreset(
+        _equalizerPreset,
+        deviceFrequencies,
+        minDb: params.minDecibels,
+        maxDb: params.maxDecibels,
+      );
+    }
+    return [
+      for (final gain in gains)
+        gain.clamp(params.minDecibels, params.maxDecibels).toDouble(),
+    ];
+  }
+
+  bool _sameFrequencies(List<double> a, List<double> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final tolerance = math.max(1.0, a[i].abs() * 0.01);
+      if ((a[i] - b[i]).abs() > tolerance) return false;
+    }
+    return true;
+  }
+
+  bool _sameDoubles(List<double> a, List<double> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if ((a[i] - b[i]).abs() > 0.01) return false;
+    }
+    return true;
+  }
+
+  Future<void> _applyReplayGainForCurrentTrack() async {
+    if (!supportsAudioEffects) return;
+    final song = currentSong;
+    if (!_replayGainEnabled || song == null) {
+      try {
+        await _loudnessEnhancer.setTargetGain(0);
+        await _loudnessEnhancer.setEnabled(false);
+      } catch (_) {
+        // Effects may not be attached on this platform.
+      }
+      return;
+    }
+    final gainDb = await _replayGainService.trackGainDb(song);
+    if (!_replayGainEnabled || currentSong?.id != song.id) return;
+    final boost = (gainDb ?? 0.0).clamp(0.0, 12.0).toDouble();
+    try {
+      await _loudnessEnhancer.setTargetGain(boost);
+      await _loudnessEnhancer.setEnabled(boost > 0.05);
+    } catch (e) {
+      debugPrint('ReplayGain apply error: $e');
+    }
+  }
 
   /// Handles the extra lock-screen / Android Auto controls. Android's media
   /// notification itself only renders play/pause/prev/next, but these custom

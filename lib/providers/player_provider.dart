@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import '../models/song_model.dart';
 import '../services/audio_handler.dart';
 import '../services/storage_service.dart';
+import '../utils/equalizer_presets.dart';
 import 'library_provider.dart';
 
 class PlayerProvider extends ChangeNotifier {
@@ -29,6 +30,27 @@ class PlayerProvider extends ChangeNotifier {
   StreamSubscription? _durationSub;
   StreamSubscription? _queueSub;
   DateTime? _lastPositionSave;
+
+  bool _gaplessEnabled = true;
+  int _crossfadeSeconds = 0;
+  bool _replayGainEnabled = false;
+  double _playbackSpeed = 1.0;
+  double _pitch = 1.0;
+  bool _skipSilence = false;
+
+  bool _equalizerEnabled = false;
+  String _equalizerPreset = EqualizerCurve.flatName;
+  List<double> _equalizerGains = const [];
+  List<double> _equalizerFrequencies = EqualizerCurve.fallbackFrequencies;
+  double _equalizerMinDb = -12.0;
+  double _equalizerMaxDb = 12.0;
+  bool _equalizerDeviceReady = false;
+
+  double _sleepFadeGain = 1.0;
+  double _transitionGain = 1.0;
+  Timer? _fadeInTimer;
+  Timer? _fadeOutTimer;
+  int? _lastObservedSongId;
 
   PlayerProvider(this._audioHandler, this._storage, [this._library]) {
     _init();
@@ -56,6 +78,7 @@ class PlayerProvider extends ChangeNotifier {
       _onDurationKnown(duration);
     }
     _position = _audioHandler.player.position;
+    _handleObservedSongChange();
     notifyListeners();
   }
 
@@ -67,13 +90,40 @@ class PlayerProvider extends ChangeNotifier {
           0,
           AudioRepeatMode.values.length - 1,
         )];
-    _audioHandler.player.setVolume(_isMuted ? 0.0 : _volume);
+    _gaplessEnabled = _storage.gaplessEnabled;
+    _crossfadeSeconds = _storage.crossfadeSeconds;
+    _replayGainEnabled = _storage.replayGainEnabled;
+    _playbackSpeed = _storage.playbackSpeed.clamp(0.5, 2.0).toDouble();
+    _pitch = _storage.pitch.clamp(0.5, 2.0).toDouble();
+    _skipSilence = _storage.skipSilence;
+    _equalizerEnabled = _storage.equalizerEnabled;
+    _equalizerPreset = _storage.equalizerPreset;
+    final storedFrequencies = _storage.equalizerFrequencies;
+    _equalizerFrequencies = storedFrequencies.isNotEmpty
+        ? storedFrequencies
+        : EqualizerCurve.fallbackFrequencies;
+    final storedGains = _storage.equalizerGains;
+    _equalizerGains = storedGains.length == _equalizerFrequencies.length
+        ? storedGains
+        : EqualizerCurve.gainsForPreset(_equalizerPreset, _equalizerFrequencies);
+
+    _applyOutputVolume();
     if (_isShuffle) {
       _audioHandler.setShuffleModeEnabled(true);
     }
 
     _positionSub = _audioHandler.player.positionStream.listen((pos) {
+      final previousPosition = _position;
       _position = pos;
+      if (_fadeInTimer == null &&
+          _fadeInSeconds > 0 &&
+          previousPosition > const Duration(seconds: 1) &&
+          pos < const Duration(milliseconds: 600) &&
+          _duration.inMilliseconds > 0 &&
+          (_duration - previousPosition).inMilliseconds.abs() < 1500) {
+        _startFadeIn();
+      }
+      _applyFadeOutTarget();
       final now = DateTime.now();
       if (_isPlaying &&
           (_lastPositionSave == null ||
@@ -88,6 +138,7 @@ class PlayerProvider extends ChangeNotifier {
       if (!playing) {
         _audioHandler.updateLastPosition();
       }
+      _syncFadeOutTimer();
       notifyListeners();
     });
 
@@ -101,6 +152,7 @@ class PlayerProvider extends ChangeNotifier {
       _queue = q;
       _currentIndex = _audioHandler.currentIndex;
       _currentSong = _audioHandler.currentSong;
+      _handleObservedSongChange();
       notifyListeners();
     });
 
@@ -119,6 +171,7 @@ class PlayerProvider extends ChangeNotifier {
           final song = _storage.getSong(extras['songId']);
           if (song != null) {
             _currentSong = song;
+            _handleObservedSongChange();
             _storage.setLastTrackId(song.id);
             notifyListeners();
           }
@@ -151,6 +204,23 @@ class PlayerProvider extends ChangeNotifier {
   int? get sleepTimerSecondsRemaining => _sleepTimerSecondsRemaining;
   bool get hasCurrentSong => _currentSong != null;
 
+  bool get gaplessEnabled => _gaplessEnabled;
+  int get crossfadeSeconds => _crossfadeSeconds;
+  bool get replayGainEnabled => _replayGainEnabled;
+  double get playbackSpeed => _playbackSpeed;
+  double get pitch => _pitch;
+  bool get skipSilence => _skipSilence;
+
+  bool get equalizerEnabled => _equalizerEnabled;
+  String get equalizerPreset => _equalizerPreset;
+  List<double> get equalizerGains => List<double>.unmodifiable(_equalizerGains);
+  List<double> get equalizerFrequencies =>
+      List<double>.unmodifiable(_equalizerFrequencies);
+  double get equalizerMinDb => _equalizerMinDb;
+  double get equalizerMaxDb => _equalizerMaxDb;
+  bool get equalizerDeviceReady => _equalizerDeviceReady;
+  bool get supportsAudioEffects => _audioHandler.supportsAudioEffects;
+
   WaveformAudioHandler get audioHandler => _audioHandler;
 
   Future<void> play() async {
@@ -175,7 +245,11 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> seek(Duration position) async {
+    _cancelFadeIn(resetToFull: true);
+    _transitionGain = 1.0;
+    _applyOutputVolume();
     await _audioHandler.seek(position);
+    _applyFadeOutTarget();
   }
 
   Future<void> playSong(Song song) async {
@@ -260,10 +334,19 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  double get _outputVolume {
+    if (_isMuted) return 0.0;
+    return (_volume * _sleepFadeGain * _transitionGain).clamp(0.0, 1.0);
+  }
+
+  void _applyOutputVolume() {
+    _audioHandler.player.setVolume(_outputVolume);
+  }
+
   Future<void> setVolume(double value) async {
     _volume = value.clamp(0.0, 1.0);
     _isMuted = _volume <= 0.0;
-    await _audioHandler.player.setVolume(_isMuted ? 0.0 : _volume);
+    _applyOutputVolume();
     await _storage.setVolume(_volume);
     notifyListeners();
   }
@@ -271,13 +354,11 @@ class PlayerProvider extends ChangeNotifier {
   Future<void> toggleMute() async {
     if (_isMuted) {
       _isMuted = false;
-      final targetVolume = _volume > 0 ? _volume : 1.0;
-      _volume = targetVolume;
-      await _audioHandler.player.setVolume(targetVolume);
+      if (_volume <= 0) _volume = 1.0;
     } else {
       _isMuted = true;
-      await _audioHandler.player.setVolume(0.0);
     }
+    _applyOutputVolume();
     notifyListeners();
   }
 
@@ -301,25 +382,260 @@ class PlayerProvider extends ChangeNotifier {
     await _audioHandler.clearQueue();
   }
 
+  // ---- Audio enhancements ----
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final value = speed.clamp(0.5, 2.0).toDouble();
+    if ((_playbackSpeed - value).abs() < 0.001) return;
+    _playbackSpeed = value;
+    await _audioHandler.setPlaybackSpeed(value);
+    notifyListeners();
+  }
+
+  Future<void> setPitch(double pitch) async {
+    final value = pitch.clamp(0.5, 2.0).toDouble();
+    if ((_pitch - value).abs() < 0.001) return;
+    _pitch = value;
+    await _audioHandler.setPitch(value);
+    notifyListeners();
+  }
+
+  Future<void> setSkipSilence(bool enabled) async {
+    if (_skipSilence == enabled) return;
+    _skipSilence = enabled;
+    await _audioHandler.setSkipSilence(enabled);
+    notifyListeners();
+  }
+
+  Future<void> setReplayGainEnabled(bool enabled) async {
+    if (_replayGainEnabled == enabled) return;
+    _replayGainEnabled = enabled;
+    await _audioHandler.setReplayGainEnabled(enabled);
+    notifyListeners();
+  }
+
+  Future<void> setGaplessEnabled(bool enabled) async {
+    if (_gaplessEnabled == enabled) return;
+    _gaplessEnabled = enabled;
+    await _storage.setGaplessEnabled(enabled);
+    _handleTransitionSettingsChanged();
+    notifyListeners();
+  }
+
+  Future<void> setCrossfadeSeconds(int seconds) async {
+    final value = seconds.clamp(0, 15);
+    if (_crossfadeSeconds == value) return;
+    _crossfadeSeconds = value;
+    await _storage.setCrossfadeSeconds(value);
+    _handleTransitionSettingsChanged();
+    notifyListeners();
+  }
+
+  Future<void> setEqualizerEnabled(bool enabled) async {
+    if (_equalizerEnabled == enabled) return;
+    _equalizerEnabled = enabled;
+    await _audioHandler.setEqualizerEnabled(enabled);
+    notifyListeners();
+  }
+
+  Future<void> selectEqualizerPreset(String preset) async {
+    final definition = EqualizerCurve.presetByName(preset);
+    _equalizerPreset = definition.name;
+    _equalizerGains = EqualizerCurve.gainsForPreset(
+      definition.name,
+      _equalizerFrequencies,
+      minDb: _equalizerMinDb,
+      maxDb: _equalizerMaxDb,
+    );
+    await _audioHandler.setEqualizerState(
+      preset: _equalizerPreset,
+      gains: _equalizerGains,
+      frequencies: _equalizerFrequencies,
+    );
+    notifyListeners();
+  }
+
+  Future<void> setEqualizerBandGain(int index, double gain) async {
+    if (index < 0 || index >= _equalizerGains.length) return;
+    final clamped = gain.clamp(_equalizerMinDb, _equalizerMaxDb).toDouble();
+    if ((_equalizerGains[index] - clamped).abs() < 0.001) return;
+    final updated = List<double>.from(_equalizerGains);
+    updated[index] = clamped;
+    _equalizerGains = updated;
+    _equalizerPreset = EqualizerCurve.customName;
+    await _audioHandler.setEqualizerState(
+      preset: _equalizerPreset,
+      gains: _equalizerGains,
+      frequencies: _equalizerFrequencies,
+    );
+    notifyListeners();
+  }
+
+  Future<void> refreshEqualizerDevice() async {
+    final params = await _audioHandler.loadEqualizerParameters();
+    if (params == null) {
+      if (_equalizerDeviceReady) {
+        _equalizerDeviceReady = false;
+        notifyListeners();
+      }
+      return;
+    }
+    _equalizerDeviceReady = true;
+    _equalizerMinDb = params.minDecibels;
+    _equalizerMaxDb = params.maxDecibels;
+    _equalizerFrequencies = _audioHandler.equalizerFrequencies;
+    _equalizerGains = _audioHandler.equalizerGains;
+    _equalizerPreset = _audioHandler.equalizerPreset;
+    notifyListeners();
+  }
+
+  // ---- Transition fades ----
+
+  double get _fadeOutSeconds {
+    if (_crossfadeSeconds > 0) return _crossfadeSeconds.toDouble();
+    if (!_gaplessEnabled) return 0.35;
+    return 0.0;
+  }
+
+  double get _fadeInSeconds {
+    if (_crossfadeSeconds > 0) {
+      return math.min(_crossfadeSeconds.toDouble(), 3.0);
+    }
+    if (!_gaplessEnabled) return 0.35;
+    return 0.0;
+  }
+
+  void _handleTransitionSettingsChanged() {
+    _cancelFadeIn(resetToFull: true);
+    _transitionGain = 1.0;
+    _applyOutputVolume();
+    _syncFadeOutTimer();
+    _applyFadeOutTarget();
+  }
+
+  void _syncFadeOutTimer() {
+    final shouldRun = _isPlaying && _fadeOutSeconds > 0;
+    if (shouldRun) {
+      _fadeOutTimer ??= Timer.periodic(
+        const Duration(milliseconds: 50),
+        (_) => _applyFadeOutTarget(),
+      );
+    } else {
+      _fadeOutTimer?.cancel();
+      _fadeOutTimer = null;
+    }
+  }
+
+  void _handleObservedSongChange() {
+    final id = _currentSong?.id;
+    if (id == _lastObservedSongId) return;
+    final previous = _lastObservedSongId;
+    _lastObservedSongId = id;
+    if (previous == null) return;
+    if (id == null) {
+      _cancelFadeIn(resetToFull: true);
+      return;
+    }
+    _startFadeIn();
+  }
+
+  void _startFadeIn() {
+    final duration = _fadeInSeconds;
+    if (duration <= 0) {
+      _cancelFadeIn(resetToFull: true);
+      return;
+    }
+    _fadeInTimer?.cancel();
+    _transitionGain = 0.0;
+    _applyOutputVolume();
+    var playedMs = 0;
+    final totalMs = (duration * 1000).round();
+    _fadeInTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      if (_fadeInTimer != timer) {
+        timer.cancel();
+        return;
+      }
+      if (_isPlaying) playedMs += 50;
+      final t = (playedMs / totalMs).clamp(0.0, 1.0);
+      final eased = 1 - math.pow(1 - t, 2).toDouble();
+      _transitionGain = eased.clamp(0.0, 1.0);
+      _applyOutputVolume();
+      if (t >= 1.0) {
+        timer.cancel();
+        _fadeInTimer = null;
+        _transitionGain = 1.0;
+        _applyOutputVolume();
+      }
+    });
+  }
+
+  void _cancelFadeIn({bool resetToFull = false}) {
+    _fadeInTimer?.cancel();
+    _fadeInTimer = null;
+    if (resetToFull && _transitionGain != 1.0) {
+      _transitionGain = 1.0;
+      _applyOutputVolume();
+    }
+  }
+
+  void _applyFadeOutTarget() {
+    final fadeOut = _fadeOutSeconds;
+    if (fadeOut <= 0) {
+      if (_transitionGain != 1.0) {
+        _fadeInTimer?.cancel();
+        _fadeInTimer = null;
+        _transitionGain = 1.0;
+        _applyOutputVolume();
+      }
+      return;
+    }
+    if (_fadeInTimer != null) return;
+    final duration = _duration;
+    if (duration.inMilliseconds <= 0) return;
+    final position = _audioHandler.player.position;
+    final remainingMs = duration.inMilliseconds - position.inMilliseconds;
+    if (remainingMs <= 0) return;
+    final remainingSeconds = remainingMs / 1000.0;
+    final target = remainingSeconds < fadeOut
+        ? (remainingSeconds / fadeOut).clamp(0.0, 1.0)
+        : 1.0;
+    if ((target - _transitionGain).abs() > 0.003) {
+      _transitionGain = target;
+      _applyOutputVolume();
+    }
+  }
+
   void startSleepTimer(int seconds) {
     cancelSleepTimer();
     _sleepTimerSecondsRemaining = seconds;
+    _sleepFadeGain = 1.0;
     _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_sleepTimerSecondsRemaining != null &&
-          _sleepTimerSecondsRemaining! > 0) {
-        _sleepTimerSecondsRemaining = _sleepTimerSecondsRemaining! - 1;
+      final remaining = _sleepTimerSecondsRemaining;
+      if (remaining != null && remaining > 0) {
+        final next = remaining - 1;
+        _sleepTimerSecondsRemaining = next;
         // Fade out over the last 10 seconds.
-        if (_sleepTimerSecondsRemaining! <= 10 && _sleepTimerSecondsRemaining! >= 0) {
-          final fade = (_sleepTimerSecondsRemaining! / 10.0).clamp(0.0, 1.0);
-          _audioHandler.player.setVolume((_volume * fade).clamp(0.0, 1.0));
+        if (next <= 10) {
+          _sleepFadeGain = (next / 10.0).clamp(0.0, 1.0);
+          _applyOutputVolume();
         }
         notifyListeners();
       } else {
-        cancelSleepTimer();
-        _audioHandler.player.setVolume(_volume);
-        pause();
+        timer.cancel();
+        _sleepTimer = null;
+        _sleepTimerSecondsRemaining = null;
+        unawaited(_finishSleepTimer());
       }
     });
+    notifyListeners();
+  }
+
+  Future<void> _finishSleepTimer() async {
+    _sleepFadeGain = 0.0;
+    _applyOutputVolume();
+    await pause();
+    _sleepFadeGain = 1.0;
+    _applyOutputVolume();
     notifyListeners();
   }
 
@@ -327,6 +643,8 @@ class PlayerProvider extends ChangeNotifier {
     _sleepTimer?.cancel();
     _sleepTimer = null;
     _sleepTimerSecondsRemaining = null;
+    _sleepFadeGain = 1.0;
+    _applyOutputVolume();
     notifyListeners();
   }
 
@@ -341,6 +659,8 @@ class PlayerProvider extends ChangeNotifier {
     _durationSub?.cancel();
     _queueSub?.cancel();
     _sleepTimer?.cancel();
+    _fadeInTimer?.cancel();
+    _fadeOutTimer?.cancel();
     _audioHandler.updateLastPosition();
     super.dispose();
   }

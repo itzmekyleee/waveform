@@ -14,8 +14,10 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
+import '../../widgets/audio_enhancement_sheets.dart';
 import '../../widgets/playback_diagnostics_dialog.dart';
 import '../../widgets/song_tile.dart';
+import '../equalizer_screen.dart';
 import '../now_playing_screen.dart';
 
 class SettingsTab extends StatefulWidget {
@@ -31,7 +33,7 @@ class _SettingsTabState extends State<SettingsTab>
   late final List<Animation<double>> _fadeAnims;
   late final List<Animation<Offset>> _slideAnims;
 
-  static const _sectionCount = 5;
+  static const _sectionCount = 6;
 
   @override
   void initState() {
@@ -90,6 +92,31 @@ class _SettingsTabState extends State<SettingsTab>
     final isShuffle = context.select<PlayerProvider, bool>((p) => p.isShuffle);
     final repeatMode = context.select<PlayerProvider, AudioRepeatMode>(
       (p) => p.repeatMode,
+    );
+    final equalizerEnabled = context.select<PlayerProvider, bool>(
+      (p) => p.equalizerEnabled,
+    );
+    final equalizerPreset = context.select<PlayerProvider, String>(
+      (p) => p.equalizerPreset,
+    );
+    final playbackSpeed = context.select<PlayerProvider, double>(
+      (p) => p.playbackSpeed,
+    );
+    final pitch = context.select<PlayerProvider, double>((p) => p.pitch);
+    final crossfadeSeconds = context.select<PlayerProvider, int>(
+      (p) => p.crossfadeSeconds,
+    );
+    final gaplessEnabled = context.select<PlayerProvider, bool>(
+      (p) => p.gaplessEnabled,
+    );
+    final skipSilence = context.select<PlayerProvider, bool>(
+      (p) => p.skipSilence,
+    );
+    final replayGainEnabled = context.select<PlayerProvider, bool>(
+      (p) => p.replayGainEnabled,
+    );
+    final supportsAudioEffects = context.select<PlayerProvider, bool>(
+      (p) => p.supportsAudioEffects,
     );
     final isDark = theme.brightness == Brightness.dark;
     final isScanning = library.isScanning;
@@ -172,6 +199,145 @@ class _SettingsTabState extends State<SettingsTab>
 
         _buildAnimatedSection(
           index: 2,
+          label: 'Audio',
+          children: [
+            _SettingsTile(
+              icon: Icons.equalizer_rounded,
+              iconColor: supportsAudioEffects && equalizerEnabled
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+              title: 'Equalizer',
+              subtitle: supportsAudioEffects
+                  ? (equalizerEnabled
+                        ? '$equalizerPreset preset • On'
+                        : 'Off • $equalizerPreset preset')
+                  : 'Available on Android',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                EqualizerScreen.open(context);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.speed_rounded,
+              iconColor: (playbackSpeed - 1).abs() > 0.001 || (pitch - 1).abs() > 0.001
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+              title: 'Speed & Pitch',
+              subtitle:
+                  '${formatPlaybackSpeed(playbackSpeed)} speed • '
+                  '${formatPitchSemitones(pitch)} pitch',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                showSpeedPitchSheet(context);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.compare_arrows_rounded,
+              iconColor: crossfadeSeconds > 0
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+              title: 'Crossfade',
+              subtitle: crossfadeSeconds > 0
+                  ? 'Fade tracks over $crossfadeSeconds seconds'
+                  : 'Off — tracks change instantly',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                showCrossfadeSheet(context);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.all_inclusive_rounded,
+              iconColor: gaplessEnabled
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+              title: 'Gapless Playback',
+              subtitle: gaplessEnabled
+                  ? 'No silence between consecutive tracks'
+                  : 'Short pause between tracks',
+              trailing: _IOSSwitch(
+                value: gaplessEnabled,
+                onChanged: (v) {
+                  HapticFeedback.lightImpact();
+                  player.setGaplessEnabled(v);
+                },
+              ),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                player.setGaplessEnabled(!gaplessEnabled);
+              },
+            ),
+            const _SettingsDivider(),
+            Opacity(
+              opacity: supportsAudioEffects ? 1 : 0.55,
+              child: _SettingsTile(
+                icon: Icons.fast_forward_rounded,
+                iconColor: supportsAudioEffects && skipSilence
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                title: 'Skip Silence',
+                subtitle: supportsAudioEffects
+                    ? (skipSilence
+                          ? 'Skips silent passages automatically'
+                          : 'Play silent passages normally')
+                    : 'Available on Android',
+                trailing: _IOSSwitch(
+                  value: skipSilence,
+                  onChanged: supportsAudioEffects
+                      ? (v) {
+                          HapticFeedback.lightImpact();
+                          player.setSkipSilence(v);
+                        }
+                      : null,
+                ),
+                onTap: supportsAudioEffects
+                    ? () {
+                        HapticFeedback.lightImpact();
+                        player.setSkipSilence(!skipSilence);
+                      }
+                    : null,
+              ),
+            ),
+            const _SettingsDivider(),
+            Opacity(
+              opacity: supportsAudioEffects ? 1 : 0.55,
+              child: _SettingsTile(
+                icon: Icons.graphic_eq_rounded,
+                iconColor: supportsAudioEffects && replayGainEnabled
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                title: 'ReplayGain',
+                subtitle: supportsAudioEffects
+                    ? 'Boosts quiet tracks using embedded gain tags'
+                    : 'Available on Android',
+                trailing: _IOSSwitch(
+                  value: replayGainEnabled,
+                  onChanged: supportsAudioEffects
+                      ? (v) {
+                          HapticFeedback.lightImpact();
+                          player.setReplayGainEnabled(v);
+                        }
+                      : null,
+                ),
+                onTap: supportsAudioEffects
+                    ? () {
+                        HapticFeedback.lightImpact();
+                        player.setReplayGainEnabled(!replayGainEnabled);
+                      }
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+
+        _buildAnimatedSection(
+          index: 3,
           label: 'Library',
           children: [
             _SettingsTile(
@@ -241,7 +407,7 @@ class _SettingsTabState extends State<SettingsTab>
         const SizedBox(height: 26),
 
         _buildAnimatedSection(
-          index: 3,
+          index: 4,
           label: 'Now Playing',
           children: [
             _SettingsTile(
@@ -290,7 +456,7 @@ class _SettingsTabState extends State<SettingsTab>
         const SizedBox(height: 26),
 
         _buildAnimatedSection(
-          index: 4,
+          index: 5,
           label: 'About',
           children: [
             _SettingsTile(
