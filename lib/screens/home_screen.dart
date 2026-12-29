@@ -1213,22 +1213,26 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildWideDismissChevron({bool centered = true}) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        _wideVertOffset.value = 0;
-        closeNowPlayingWide();
-      },
-      child: SizedBox(
-        height: 40,
-        child: Align(
-          alignment: centered ? Alignment.center : Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Icon(
-              PhosphorIconsBold.caretDown,
-              size: 26,
-              color: Colors.white.withValues(alpha: 0.6),
+    return Semantics(
+      button: true,
+      label: 'Close player',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _wideVertOffset.value = 0;
+          closeNowPlayingWide();
+        },
+        child: SizedBox(
+          height: 40,
+          child: Align(
+            alignment: centered ? Alignment.center : Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Icon(
+                PhosphorIconsBold.caretDown,
+                size: 26,
+                color: Colors.white.withValues(alpha: 0.6),
+              ),
             ),
           ),
         ),
@@ -1459,25 +1463,30 @@ class _HomeScreenState extends State<HomeScreen>
                                 _searchFocus.hasFocus)
                               Padding(
                                 padding: const EdgeInsets.only(right: 6),
-                                child: GestureDetector(
-                                  onTap: () {
-                                    _searchController.clear();
-                                    library.clearSearch();
-                                    FocusScope.of(context).unfocus();
-                                    setState(() {});
-                                  },
-                                  child: Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.onSurfaceVariant
-                                          .withValues(alpha: 0.12),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 14,
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Clear search',
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      _searchController.clear();
+                                      library.clearSearch();
+                                      FocusScope.of(context).unfocus();
+                                      setState(() {});
+                                    },
+                                    child: Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.onSurfaceVariant
+                                            .withValues(alpha: 0.12),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1488,54 +1497,62 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   if (showSearch && showSort) const SizedBox(width: 8),
                   if (showSort)
-                    GestureDetector(
-                      onTap: () => _showSortSheet(context, library),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.black.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          Icons.tune_rounded,
-                          size: 19,
-                          color: theme.colorScheme.onSurfaceVariant,
+                    Semantics(
+                      button: true,
+                      label: 'Sort songs',
+                      child: GestureDetector(
+                        onTap: () => _showSortSheet(context, library),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.06)
+                                : Colors.black.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.tune_rounded,
+                            size: 19,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),
                   if (showSearch) ...[
                     const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: () async {
-                        final player = context.read<PlayerProvider>();
-                        final songs = List<Song>.from(
-                          isFavoritesTab
-                              ? context
-                                    .read<PlaylistProvider>()
-                                    .getFavoriteSongs()
-                              : library.songs,
-                        );
-                        if (songs.isNotEmpty) {
-                          songs.shuffle();
-                          await player.playSongList(songs, shuffle: true);
-                        }
-                      },
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.black.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          PhosphorIconsBold.shuffle,
-                          size: 19,
-                          color: theme.colorScheme.onSurfaceVariant,
+                    Semantics(
+                      button: true,
+                      label: 'Shuffle all',
+                      child: GestureDetector(
+                        onTap: () async {
+                          final player = context.read<PlayerProvider>();
+                          final songs = List<Song>.from(
+                            isFavoritesTab
+                                ? context
+                                      .read<PlaylistProvider>()
+                                      .getFavoriteSongs()
+                                : library.songs,
+                          );
+                          if (songs.isNotEmpty) {
+                            songs.shuffle();
+                            await player.playSongList(songs, shuffle: true);
+                          }
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.06)
+                                : Colors.black.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            PhosphorIconsBold.shuffle,
+                            size: 19,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),
@@ -1735,45 +1752,52 @@ class _FloatingNavBar extends StatelessWidget {
                               ? theme.colorScheme.onPrimary
                               : theme.colorScheme.onSurfaceVariant;
                           return Expanded(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                controller.animateTo(
-                                  index,
+                            child: Semantics(
+                              button: true,
+                              selected: isSelected,
+                              label: entries[index].$2,
+                              excludeSemantics: true,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  controller.animateTo(
+                                    index,
+                                    duration: duration,
+                                    curve: curve,
+                                  );
+                                },
+                                child: AnimatedScale(
+                                  scale: isSelected ? 1.03 : 1.0,
                                   duration: duration,
                                   curve: curve,
-                                );
-                              },
-                              child: AnimatedScale(
-                                scale: isSelected ? 1.03 : 1.0,
-                                duration: duration,
-                                curve: curve,
-                                child: AnimatedDefaultTextStyle(
-                                  duration: duration,
-                                  curve: curve,
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: iconColor,
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        entries[index].$1,
-                                        size: 18,
-                                        color: iconColor,
-                                      ),
-                                      const SizedBox(height: 1),
-                                      Text(
-                                        entries[index].$2,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: duration,
+                                    curve: curve,
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: iconColor,
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          entries[index].$1,
+                                          size: 18,
+                                          color: iconColor,
+                                        ),
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          entries[index].$2,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1788,125 +1812,6 @@ class _FloatingNavBar extends StatelessWidget {
             },
           ),
         ),
-    );
-  }
-}
-
-class _SegmentedNavBar extends StatelessWidget {
-  final TabController controller;
-  final List<(IconData, String)> entries;
-  final Duration duration;
-  final Curve curve;
-
-  const _SegmentedNavBar({
-    required this.controller,
-    required this.entries,
-    required this.duration,
-    required this.curve,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        return Container(
-          height: 56,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.06)
-                : Colors.black.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final tabWidth = constraints.maxWidth / entries.length;
-
-              return Stack(
-                children: [
-                  AnimatedPositioned(
-                    duration: duration,
-                    curve: curve,
-                    left: controller.index * tabWidth,
-                    top: 0,
-                    width: tabWidth,
-                    height: constraints.maxHeight,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.3,
-                            ),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: List.generate(entries.length, (index) {
-                      final isSelected = controller.index == index;
-                      return Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            controller.animateTo(
-                              index,
-                              duration: duration,
-                              curve: curve,
-                            );
-                          },
-                          child: AnimatedDefaultTextStyle(
-                            duration: duration,
-                            curve: curve,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              letterSpacing: isSelected ? 0.2 : 0,
-                              color: isSelected
-                                  ? theme.colorScheme.onPrimary
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  entries[index].$1,
-                                  size: 20,
-                                  color: isSelected
-                                      ? theme.colorScheme.onPrimary
-                                      : theme.colorScheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  entries[index].$2,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              );
-            },
-          ),
-        );
-      },
     );
   }
 }
@@ -2085,58 +1990,64 @@ class _MobileBottomNav extends StatelessWidget {
 
                     return SizedBox(
                       width: itemWidth,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: handleTap,
-                        child: Container(
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withValues(alpha: eased),
-                            borderRadius: BorderRadius.circular(22),
-                            boxShadow: eased > 0.01
-                                ? [
-                                    BoxShadow(
-                                      color: scheme.primary.withValues(
-                                        alpha: 0.26 * eased,
+                      child: Semantics(
+                        button: true,
+                        selected: controller.index == index,
+                        label: entries[index].$2,
+                        excludeSemantics: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: handleTap,
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              color: scheme.primary.withValues(alpha: eased),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: eased > 0.01
+                                  ? [
+                                      BoxShadow(
+                                        color: scheme.primary.withValues(
+                                          alpha: 0.26 * eased,
+                                        ),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
                                       ),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                entries[index].$1,
-                                size: 22,
-                                color: iconColor,
-                              ),
-                              if (selection > 0.001)
-                                ClipRect(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    widthFactor: selection,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(left: 5),
-                                      child: Text(
-                                        entries[index].$2,
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.clip,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: iconColor,
+                                    ]
+                                  : null,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  entries[index].$1,
+                                  size: 22,
+                                  color: iconColor,
+                                ),
+                                if (selection > 0.001)
+                                  ClipRect(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: selection,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(left: 5),
+                                        child: Text(
+                                          entries[index].$2,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          overflow: TextOverflow.clip,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: iconColor,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

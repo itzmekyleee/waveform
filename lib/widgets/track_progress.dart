@@ -68,17 +68,27 @@ class _TrackProgressState extends State<TrackProgress> {
     final color = widget.color ?? theme.colorScheme.primary;
 
     if (!widget.interactive) {
-      return LinearProgressIndicator(
-        value: _maxMs > 1 ? (_displayMs / _maxMs).clamp(0.0, 1.0) : 0.0,
-        minHeight: widget.thinBarHeight,
-        backgroundColor: Colors.transparent,
-        valueColor: AlwaysStoppedAnimation<Color>(color),
+      return Semantics(
+        label: 'Playback progress',
+        value:
+            '${AppHelpers.formatDuration(Duration(milliseconds: _displayMs.toInt()))} '
+            'of ${AppHelpers.formatDuration(_duration)}',
+        child: ExcludeSemantics(
+          child: LinearProgressIndicator(
+            value: _maxMs > 1 ? (_displayMs / _maxMs).clamp(0.0, 1.0) : 0.0,
+            minHeight: widget.thinBarHeight,
+            backgroundColor: Colors.transparent,
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    return Semantics(
+      label: 'Playback position',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
         SliderTheme(
           data: theme.sliderTheme.copyWith(
             trackHeight: 4,
@@ -92,6 +102,9 @@ class _TrackProgressState extends State<TrackProgress> {
           child: Slider(
             value: _displayMs,
             max: _maxMs,
+            semanticFormatterCallback: (value) =>
+                '${AppHelpers.formatDuration(Duration(milliseconds: value.toInt()))} '
+                'of ${AppHelpers.formatDuration(_duration)}',
             onChangeStart: (_) => setState(() => _dragValue = _positionMs),
             onChanged: (v) => setState(() => _dragValue = v),
             onChangeEnd: (v) {
@@ -131,6 +144,7 @@ class _TrackProgressState extends State<TrackProgress> {
           ),
         ],
       ],
+      ),
     );
   }
 }

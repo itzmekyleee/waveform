@@ -5,15 +5,12 @@ import 'track_progress.dart';
 class MiniPlayer extends StatelessWidget {
   final String? title;
   final String? artist;
-  final String? album;
   final int? albumId;
   final String? filePath;
   final String? contentUri;
   final bool isPlaying;
   final VoidCallback? onTap;
   final VoidCallback? onPlayPause;
-  final VoidCallback? onPrev;
-  final VoidCallback? onNext;
   final VoidCallback? onSwipeLeft;
   final VoidCallback? onSwipeRight;
 
@@ -21,15 +18,12 @@ class MiniPlayer extends StatelessWidget {
     super.key,
     this.title,
     this.artist,
-    this.album,
     this.albumId,
     this.filePath,
     this.contentUri,
     this.isPlaying = false,
     this.onTap,
     this.onPlayPause,
-    this.onPrev,
-    this.onNext,
     this.onSwipeLeft,
     this.onSwipeRight,
   });
@@ -46,6 +40,7 @@ class MiniPlayer extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
       child: GestureDetector(
+        excludeFromSemantics: true,
         onTap: onTap,
         onHorizontalDragEnd: (details) {
           final velocity = details.primaryVelocity ?? 0;
@@ -91,10 +86,14 @@ class MiniPlayer extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onTap,
-                            child: Row(
+                          child: Semantics(
+                            button: true,
+                            label: 'Open now playing: $title by ${artist ?? ''}',
+                            excludeSemantics: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onTap,
+                              child: Row(
                               children: [
                                 Container(
                                   width: 44,
@@ -194,6 +193,7 @@ class MiniPlayer extends StatelessWidget {
                                   ),
                                 ),
                               ],
+                            ),
                             ),
                           ),
                         ),

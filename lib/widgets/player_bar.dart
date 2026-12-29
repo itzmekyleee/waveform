@@ -8,7 +8,6 @@ typedef _SongIdentity = ({
   int? id,
   String title,
   String artist,
-  String album,
   int? albumId,
   String filePath,
   String? contentUri,
@@ -26,7 +25,6 @@ class PlayerBar extends StatelessWidget {
         id: s.id,
         title: s.displayTitle,
         artist: s.displayArtist,
-        album: s.displayAlbum,
         albumId: s.albumId,
         filePath: s.filePath,
         contentUri: s.contentUri,
@@ -39,7 +37,6 @@ class PlayerBar extends StatelessWidget {
     return MiniPlayer(
       title: song?.title,
       artist: song?.artist,
-      album: song?.album,
       albumId: song?.albumId,
       filePath: song?.filePath,
       contentUri: song?.contentUri,
@@ -48,8 +45,6 @@ class PlayerBar extends StatelessWidget {
         if (hasSong) openNowPlaying(context);
       },
       onPlayPause: () => context.read<PlayerProvider>().togglePlayPause(),
-      onPrev: () => context.read<PlayerProvider>().skipToPrevious(),
-      onNext: () => context.read<PlayerProvider>().skipToNext(),
       onSwipeLeft: () => context.read<PlayerProvider>().skipToNext(),
       onSwipeRight: () => context.read<PlayerProvider>().skipToPrevious(),
     );

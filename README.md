@@ -23,20 +23,31 @@ It was built as a personal project to learn Flutter from the ground up, with a f
 ### Interface
 - **Frosted glass UI** — blurred panels, translucent surfaces, and smooth animated transitions throughout
 - **Dynamic theming** — accent colors adapt in real time to the currently playing album art using color extraction
-- **Responsive navigation** — phones get a segmented top bar; tablets and desktop get a floating pill nav with a centred, width-capped content column
+- **Responsive navigation** — phones get a compact floating navigation pill; tablets and desktop get a floating pill nav with a centred, width-capped content column
 - **Landscape now playing** — on tablets in landscape the player and a permanent "Up Next" queue sit side by side, with no navigation on screen
 - **Full-screen now playing view** — blurred, oversized album art as the background with drag-to-seek
 - **System UI integration** — edge-to-edge display with transparent system bars
 - **Animated list items** — staggered fade and slide animations when browsing your library
+- **Accessible controls** — semantic labels, button states, and progress values for screen readers; respects reduced-motion settings
 
 ### Library & Playback
 - **Automatic library scan** — detects local audio files and reads embedded metadata (title, artist, album, duration, artwork)
+- **Global search** — search songs, albums, artists, and playlists from anywhere with Ctrl/Cmd+K, alongside per-tab filtering
 - **Search & sort** — instantly filter your library, sort by title, artist, album, date added, or duration
 - **Swipeable tabs** — glide between Songs, Albums, Artists, Playlists, and Favorites
 - **Gesture controls** — swipe between tabs, drag to skip tracks, swipe the mini player to change songs
 - **Mini player** — persistent bottom bar with playback controls and quick track switching
+- **Queue management** — play next, add to queue, reorder, remove, and clear upcoming tracks
+- **Audio enhancements** — built-in equalizer with presets and custom curves, ReplayGain volume normalization, and playback diagnostics
 - **Keyboard shortcuts** *(desktop)* — Space to play/pause, arrow keys to seek/skip, Ctrl+Space for quick control
 - **Sleep timer** — set a timer to stop playback after a chosen duration
+
+### Lyrics, Tagging & Backup
+- **Offline-first lyrics** — synced LRC lyrics with auto-scroll, line seeking, per-song timing offset, and adjustable text size
+- **LRC import & caching** — import `.lrc` files, read local sidecar lyrics, and cache fetched lyrics for offline playback
+- **Tag editor** — edit title, artist, album, and genre for one or many songs and refresh the local library
+- **Backup & restore** — export and import library data, playlists, favorites, and settings as JSON
+- **M3U playlists** — export playlists and import existing M3U files
 
 ### Organization
 - **Favorites** — save go-to tracks for instant access
@@ -90,7 +101,9 @@ flutter run
 flutter build apk --release
 ```
 
-The APK will be generated at `build/app/outputs/flutter-apk/app-release.apk`.
+The APK will be generated at `build/app/outputs/flutter-apk/Waveform.apk`.
+
+Release signing is configured through `android/key.properties`, which is ignored by git. Copy `android/key.properties.example`, point `storeFile` at your keystore, and fill in the passwords and alias. When `android/key.properties` is absent, release builds fall back to debug signing so local builds still work. Cleartext HTTP traffic is disabled in the Android manifest.
 
 ---
 
@@ -101,7 +114,7 @@ waveform/
 ├── lib/
 │   ├── main.dart                  # App entry point, edge-to-edge setup
 │   ├── app.dart                   # MaterialApp, provider wiring, dynamic theming
-│   ├── models/                    # Data models (Song, Playlist, SmartPlaylist)
+│   ├── models/                    # Data models (Song, Playlist, Lyrics, SmartPlaylist)
 │   ├── providers/                 # State management
 │   │   ├── library_provider.dart  # Song library, search, sort, filtering
 │   │   ├── player_provider.dart   # Playback, queue, sleep timer
@@ -111,7 +124,10 @@ waveform/
 │   ├── screens/                   # UI screens
 │   │   ├── home_screen.dart       # Main scaffold with responsive navigation
 │   │   ├── now_playing_screen.dart
-│   │   ├── settings_screen.dart
+│   │   ├── lyrics_screen.dart     # Standalone lyrics view
+│   │   ├── global_search_screen.dart
+│   │   ├── tag_editor_screen.dart
+│   │   ├── equalizer_screen.dart
 │   │   ├── splash_screen.dart
 │   │   ├── permission_screen.dart
 │   │   ├── search_screen.dart
@@ -120,14 +136,17 @@ waveform/
 │   │   ├── song_tile.dart
 │   │   ├── album_art.dart
 │   │   ├── mini_player.dart
+│   │   ├── lyrics_view.dart
 │   │   └── empty_state.dart
 │   ├── services/                  # Backend services
 │   │   ├── scanner_service.dart   # Audio file scanning
 │   │   ├── storage_service.dart   # Hive persistence
+│   │   ├── lyrics_service.dart    # Offline-first lyrics loading and caching
+│   │   ├── backup_service.dart    # JSON backup/restore
+│   │   ├── metadata_editor_service.dart
 │   │   └── audio_handler.dart     # Audio playback and notifications
 │   └── theme/                     # Theming
-│       ├── app_theme.dart
-│       └── glass_theme.dart       # GlassCard and GlassPanel widgets
+│       └── app_theme.dart
 ├── assets/
 │   ├── icons/                     # App icon assets
 │   └── images/                    # Screenshots and images

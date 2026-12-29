@@ -178,12 +178,15 @@ class _QueueTileState extends State<_QueueTile> {
       );
     }
 
-    final row = MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
+    final row = Semantics(
+      button: true,
+      selected: widget.isCurrent,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -231,22 +234,27 @@ class _QueueTileState extends State<_QueueTile> {
                 ),
               ),
               if (widget.dragEnabled)
-                ReorderableDragStartListener(
-                  index: widget.index,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: Icon(
-                      PhosphorIconsBold.dotsSixVertical,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.5,
+                Semantics(
+                  button: true,
+                  label: 'Reorder ${widget.song.displayTitle}',
+                  child: ReorderableDragStartListener(
+                    index: widget.index,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Icon(
+                        PhosphorIconsBold.dotsSixVertical,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.5,
+                        ),
+                        size: artSize * 0.45,
                       ),
-                      size: artSize * 0.45,
                     ),
                   ),
                 ),
             ],
           ),
         ),
+      ),
       ),
     );
 

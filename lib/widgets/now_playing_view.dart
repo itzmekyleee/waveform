@@ -444,11 +444,21 @@ class NowPlayingComposition extends StatelessWidget {
     final playSize = _isSplit ? 68.0 : 58.0;
     final navSize = _isSplit ? 32.0 : 30.0;
 
-    Widget toggle({required Widget child, required VoidCallback onTap}) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: child,
+    Widget toggle({
+      required Widget child,
+      required VoidCallback onTap,
+      required String semanticLabel,
+      bool? toggled,
+    }) {
+      return Semantics(
+        button: true,
+        label: semanticLabel,
+        toggled: toggled,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: child,
+        ),
       );
     }
 
@@ -460,6 +470,8 @@ class NowPlayingComposition extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               toggle(
+                semanticLabel: 'Shuffle',
+                toggled: player.isShuffle,
                 onTap: () async {
                   await player.toggleShuffle();
                   if (context.mounted) {
@@ -492,6 +504,7 @@ class NowPlayingComposition extends StatelessWidget {
               ),
               _AnimatedNavButton(
                 icon: PhosphorIconsBold.skipBack,
+                semanticLabel: 'Previous track',
                 onPressed: onPrev ?? () => player.skipToPrevious(),
                 size: navSize,
                 color: Colors.white,
@@ -499,29 +512,33 @@ class NowPlayingComposition extends StatelessWidget {
             ],
           ),
         ),
-        PressableScale(
-          pressedScale: 0.9,
-          onTap: () => player.togglePlayPause(),
-          child: Container(
-            width: playSize,
-            height: playSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Icon(
-              player.isPlaying
-                  ? PhosphorIconsBold.pause
-                  : PhosphorIconsBold.play,
-              size: playSize * 0.5,
-              color: Colors.black,
+        Semantics(
+          button: true,
+          label: player.isPlaying ? 'Pause' : 'Play',
+          child: PressableScale(
+            pressedScale: 0.9,
+            onTap: () => player.togglePlayPause(),
+            child: Container(
+              width: playSize,
+              height: playSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.3),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Icon(
+                player.isPlaying
+                    ? PhosphorIconsBold.pause
+                    : PhosphorIconsBold.play,
+                size: playSize * 0.5,
+                color: Colors.black,
+              ),
             ),
           ),
         ),
@@ -531,14 +548,22 @@ class NowPlayingComposition extends StatelessWidget {
             children: [
               _AnimatedNavButton(
                 icon: PhosphorIconsBold.skipForward,
+                semanticLabel: 'Next track',
                 onPressed: onNext ?? () => player.skipToNext(),
                 size: navSize,
                 color: Colors.white,
               ),
-              _FavoriteToggleButton(
-                isFavorite: isFavorite,
-                onTap: () =>
-                    context.read<PlaylistProvider>().toggleFavorite(song.id),
+              Semantics(
+                button: true,
+                toggled: isFavorite,
+                label: isFavorite
+                    ? 'Remove from favorites'
+                    : 'Add to favorites',
+                child: _FavoriteToggleButton(
+                  isFavorite: isFavorite,
+                  onTap: () =>
+                      context.read<PlaylistProvider>().toggleFavorite(song.id),
+                ),
               ),
             ],
           ),
@@ -556,106 +581,132 @@ class NowPlayingComposition extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => showSleepTimerSheet(context, player),
-          child: slot(
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, anim) =>
-                  ScaleTransition(scale: anim, child: child),
-              child: Icon(
-                PhosphorIconsRegular.timer,
-                key: ValueKey(
-                  'timer_${player.sleepTimerSecondsRemaining != null}',
+        Semantics(
+          button: true,
+          label: 'Sleep timer',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showSleepTimerSheet(context, player),
+            child: slot(
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                transitionBuilder: (child, anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: Icon(
+                  PhosphorIconsRegular.timer,
+                  key: ValueKey(
+                    'timer_${player.sleepTimerSecondsRemaining != null}',
+                  ),
+                  size: iconSize,
+                  color: player.sleepTimerSecondsRemaining != null
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.5),
                 ),
-                size: iconSize,
-                color: player.sleepTimerSecondsRemaining != null
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.5),
               ),
             ),
           ),
         ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () async {
-            await player.toggleMute();
-            if (!context.mounted) return;
-            showAppToast(
-              context,
-              player.isMuted ? 'Muted' : 'Sound on',
-              icon: player.isMuted
-                  ? PhosphorIconsBold.speakerNone
-                  : PhosphorIconsBold.speakerHigh,
-            );
-          },
-          child: slot(
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, anim) =>
-                  ScaleTransition(scale: anim, child: child),
-              child: Icon(
-                player.isMuted
+        Semantics(
+          button: true,
+          toggled: player.isMuted,
+          label: 'Mute',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () async {
+              await player.toggleMute();
+              if (!context.mounted) return;
+              showAppToast(
+                context,
+                player.isMuted ? 'Muted' : 'Sound on',
+                icon: player.isMuted
                     ? PhosphorIconsBold.speakerNone
                     : PhosphorIconsBold.speakerHigh,
-                key: ValueKey('mute_${player.isMuted}'),
-                size: iconSize,
-                color: Colors.white.withValues(alpha: 0.5),
+              );
+            },
+            child: slot(
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                transitionBuilder: (child, anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: Icon(
+                  player.isMuted
+                      ? PhosphorIconsBold.speakerNone
+                      : PhosphorIconsBold.speakerHigh,
+                  key: ValueKey('mute_${player.isMuted}'),
+                  size: iconSize,
+                  color: Colors.white.withValues(alpha: 0.5),
+                ),
               ),
             ),
           ),
         ),
         if (onShowLyrics != null)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onShowLyrics,
-            child: slot(
-              Icon(
-                Icons.lyrics_rounded,
-                size: iconSize,
-                color: Colors.white.withValues(alpha: 0.7),
+          Semantics(
+            button: true,
+            label: 'Lyrics',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onShowLyrics,
+              child: slot(
+                Icon(
+                  Icons.lyrics_rounded,
+                  size: iconSize,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
               ),
             ),
           ),
         if (onToggleQueue != null)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onToggleQueue,
-            child: slot(
-              Icon(
-                PhosphorIconsBold.queue,
-                size: iconSize,
-                color: Colors.white.withValues(alpha: 0.7),
+          Semantics(
+            button: true,
+            label: 'Up next queue',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onToggleQueue,
+              child: slot(
+                Icon(
+                  PhosphorIconsBold.queue,
+                  size: iconSize,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
               ),
             ),
           ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () async {
-            await player.cycleRepeat();
-            if (!context.mounted) return;
-            final message = switch (player.repeatMode) {
-              AudioRepeatMode.off => 'Repeat off',
-              AudioRepeatMode.one => 'Repeat one',
-              AudioRepeatMode.all => 'Repeat all',
-            };
-            showAppToast(context, message, icon: PhosphorIconsBold.repeat);
+        Semantics(
+          button: true,
+          label: 'Repeat',
+          value: switch (player.repeatMode) {
+            AudioRepeatMode.off => 'Off',
+            AudioRepeatMode.one => 'One',
+            AudioRepeatMode.all => 'All',
           },
-          child: slot(
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, anim) =>
-                  ScaleTransition(scale: anim, child: child),
-              child: Icon(
-                player.repeatMode == AudioRepeatMode.one
-                    ? PhosphorIconsBold.repeatOnce
-                    : PhosphorIconsBold.repeat,
-                key: ValueKey('repeat_${player.repeatMode.index}'),
-                size: iconSize,
-                color: player.repeatMode != AudioRepeatMode.off
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.5),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () async {
+              await player.cycleRepeat();
+              if (!context.mounted) return;
+              final message = switch (player.repeatMode) {
+                AudioRepeatMode.off => 'Repeat off',
+                AudioRepeatMode.one => 'Repeat one',
+                AudioRepeatMode.all => 'Repeat all',
+              };
+              showAppToast(context, message, icon: PhosphorIconsBold.repeat);
+            },
+            child: slot(
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                transitionBuilder: (child, anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: Icon(
+                  player.repeatMode == AudioRepeatMode.one
+                      ? PhosphorIconsBold.repeatOnce
+                      : PhosphorIconsBold.repeat,
+                  key: ValueKey('repeat_${player.repeatMode.index}'),
+                  size: iconSize,
+                  color: player.repeatMode != AudioRepeatMode.off
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.5),
+                ),
               ),
             ),
           ),
@@ -914,12 +965,14 @@ class _BlurredArtBackgroundState extends State<BlurredArtBackground> {
 
 class _AnimatedNavButton extends StatefulWidget {
   final IconData icon;
+  final String semanticLabel;
   final VoidCallback onPressed;
   final double size;
   final Color color;
 
   const _AnimatedNavButton({
     required this.icon,
+    required this.semanticLabel,
     required this.onPressed,
     required this.size,
     required this.color,
@@ -964,13 +1017,17 @@ class _AnimatedNavButtonState extends State<_AnimatedNavButton>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _scaleAnim,
-      builder: (context, child) =>
-          Transform.scale(scale: _scaleAnim.value, child: child),
-      child: IconButton(
-        onPressed: _handlePress,
-        icon: Icon(widget.icon, size: widget.size, color: widget.color),
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel,
+      child: AnimatedBuilder(
+        animation: _scaleAnim,
+        builder: (context, child) =>
+            Transform.scale(scale: _scaleAnim.value, child: child),
+        child: IconButton(
+          onPressed: _handlePress,
+          icon: Icon(widget.icon, size: widget.size, color: widget.color),
+        ),
       ),
     );
   }

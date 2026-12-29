@@ -1,0 +1,6 @@
+# Copy to android/key.properties and fill in your release keystore details.
+# The file is ignored by git. Without it, release builds fall back to debug signing.
+storePassword=change-me
+keyPassword=change-me
+keyAlias=waveform-release
+storeFile=/absolute/path/to/waveform-release.jks

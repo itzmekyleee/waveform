@@ -534,15 +534,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   /// A slim dismiss affordance. In the split composition it moves to the
   /// corner so it does not eat the height the artwork needs.
   Widget _buildDismissChrome({required bool split}) {
-    final caret = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).pop(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-        child: Icon(
-          PhosphorIconsBold.caretDown,
-          size: split ? 26 : 32,
-          color: Colors.white.withValues(alpha: 0.6),
+    final caret = Semantics(
+      button: true,
+      label: 'Close player',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Navigator.of(context).pop(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+          child: Icon(
+            PhosphorIconsBold.caretDown,
+            size: split ? 26 : 32,
+            color: Colors.white.withValues(alpha: 0.6),
+          ),
         ),
       ),
     );

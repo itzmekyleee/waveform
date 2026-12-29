@@ -33,8 +33,12 @@ void main() async {
 
   runZonedGuarded(() async {
     await Hive.initFlutter();
-    Hive.registerAdapter(SongAdapter());
-    Hive.registerAdapter(PlaylistAdapter());
+    if (!Hive.isAdapterRegistered(0)) {
+      Hive.registerAdapter(SongAdapter());
+    }
+    if (!Hive.isAdapterRegistered(1)) {
+      Hive.registerAdapter(PlaylistAdapter());
+    }
 
     final storage = StorageService();
     await storage.init();
