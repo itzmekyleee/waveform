@@ -8,9 +8,9 @@ import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
+import '../../services/playlist_transfer_service.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
-import '../../widgets/player_bar.dart';
 import '../../widgets/playlist_cover.dart';
 import '../../widgets/playlist_dialogs.dart';
 import '../../widgets/song_action_menu.dart';
@@ -172,6 +172,40 @@ class PlaylistDetailScreen extends StatelessWidget {
                 );
               }
             },
+          ),
+          SheetActionTile(
+            icon: Icons.playlist_play_rounded,
+            label: 'Export as M3U',
+            subtitle: songs.isEmpty
+                ? 'Add songs before exporting'
+                : 'Save a portable playlist file',
+            onTap: songs.isEmpty
+                ? null
+                : () async {
+                    try {
+                      final saved = await PlaylistTransferService.exportM3u(
+                        name: playlist.name,
+                        songs: songs,
+                      );
+                      if (saved && context.mounted) {
+                        showAppToast(
+                          context,
+                          'Playlist exported',
+                          icon: Icons.file_download_done_rounded,
+                          severity: ToastSeverity.success,
+                        );
+                      }
+                    } catch (_) {
+                      if (context.mounted) {
+                        showAppToast(
+                          context,
+                          'Could not export playlist',
+                          icon: Icons.error_outline_rounded,
+                          severity: ToastSeverity.error,
+                        );
+                      }
+                    }
+                  },
           ),
           SheetActionTile(
             icon: Icons.delete_outline_rounded,

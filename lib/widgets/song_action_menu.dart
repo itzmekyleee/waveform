@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/song_model.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
+import '../screens/tag_editor_screen.dart';
 import 'add_to_playlist_sheet.dart';
 import 'app_toast.dart';
 import 'song_actions_sheet.dart';
@@ -48,6 +49,11 @@ void showSongMenu(
         icon: Icons.playlist_add_rounded,
         label: 'Add to Playlist',
         onTap: () => showAddToPlaylistSheet(context, song),
+      ),
+      (
+        icon: Icons.edit_note_rounded,
+        label: 'Edit tags',
+        onTap: () => TagEditorScreen.open(context, [song]),
       ),
       (
         icon: isFavorite

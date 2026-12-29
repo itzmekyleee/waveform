@@ -223,6 +223,45 @@ class PlayerProvider extends ChangeNotifier {
 
   WaveformAudioHandler get audioHandler => _audioHandler;
 
+  /// Refreshes the current queue's display metadata after tag edits.
+  void refreshMetadataFromStorage() {
+    _audioHandler.refreshQueueMetadataFromStorage();
+    _queue = _audioHandler.currentQueue;
+    _currentSong = _audioHandler.currentSong;
+    notifyListeners();
+  }
+
+  /// Re-reads persisted settings after a backup restore.
+  Future<void> reloadFromStorage() async {
+    _volume = _storage.volume;
+    _isShuffle = _storage.shuffleMode;
+    _repeatMode =
+        AudioRepeatMode.values[_storage.repeatMode.clamp(
+          0,
+          AudioRepeatMode.values.length - 1,
+        )];
+    _gaplessEnabled = _storage.gaplessEnabled;
+    _crossfadeSeconds = _storage.crossfadeSeconds;
+    _replayGainEnabled = _storage.replayGainEnabled;
+    _playbackSpeed = _storage.playbackSpeed.clamp(0.5, 2.0).toDouble();
+    _pitch = _storage.pitch.clamp(0.5, 2.0).toDouble();
+    _skipSilence = _storage.skipSilence;
+    _equalizerEnabled = _storage.equalizerEnabled;
+    _equalizerPreset = _storage.equalizerPreset;
+    final storedFrequencies = _storage.equalizerFrequencies;
+    _equalizerFrequencies = storedFrequencies.isNotEmpty
+        ? storedFrequencies
+        : EqualizerCurve.fallbackFrequencies;
+    final storedGains = _storage.equalizerGains;
+    _equalizerGains = storedGains.length == _equalizerFrequencies.length
+        ? storedGains
+        : EqualizerCurve.gainsForPreset(_equalizerPreset, _equalizerFrequencies);
+    _applyOutputVolume();
+    _handleTransitionSettingsChanged();
+    await _audioHandler.reloadAudioSettingsFromStorage();
+    notifyListeners();
+  }
+
   Future<void> play() async {
     await _audioHandler.play();
   }

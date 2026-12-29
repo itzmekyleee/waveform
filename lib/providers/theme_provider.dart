@@ -32,6 +32,8 @@ class ThemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reloadFromStorage() => _loadTheme();
+
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
     notifyListeners();

@@ -403,6 +403,55 @@ class WaveformAudioHandler extends BaseAudioHandler
   /// when the favorite is toggled from inside the app.
   void refreshMediaControls() => _broadcastState();
 
+  /// Reloads queue/metadata after tag edits or a backup restore.
+  void refreshQueueMetadataFromStorage() {
+    if (_queue.isEmpty) return;
+    _queue = [
+      for (final song in _queue) _storage.getSong(song.id) ?? song,
+    ];
+    _syncCurrentTrackState();
+  }
+
+  /// Re-applies persisted audio settings after a backup restore.
+  Future<void> reloadAudioSettingsFromStorage() async {
+    _equalizerEnabled = _storage.equalizerEnabled;
+    _equalizerPreset = _storage.equalizerPreset;
+    _equalizerGains = _storage.equalizerGains;
+    _equalizerFrequencies = _storage.equalizerFrequencies;
+    _replayGainEnabled = _storage.replayGainEnabled;
+    _playbackSpeed = _storage.playbackSpeed.clamp(0.5, 2.0).toDouble();
+    _pitch = _storage.pitch.clamp(0.5, 2.0).toDouble();
+    _skipSilence = _storage.skipSilence;
+    try {
+      await _player.setSpeed(_playbackSpeed);
+    } catch (e) {
+      debugPrint('Reload speed error: $e');
+    }
+    if (!supportsAudioEffects) return;
+    try {
+      await _player.setPitch(_pitch);
+    } catch (e) {
+      debugPrint('Reload pitch error: $e');
+    }
+    try {
+      await _player.setSkipSilenceEnabled(_skipSilence);
+    } catch (e) {
+      debugPrint('Reload skip silence error: $e');
+    }
+    try {
+      await _equalizer.setEnabled(_equalizerEnabled);
+    } catch (e) {
+      debugPrint('Reload equalizer error: $e');
+    }
+    final params = _equalizerParameters;
+    if (params != null) {
+      await _applyEqualizerBands(params);
+    } else if (_player.processingState != ProcessingState.idle) {
+      await _ensureEqualizerParameters();
+    }
+    await _applyReplayGainForCurrentTrack();
+  }
+
   // ---- Audio enhancements ----
 
   Future<void> setPlaybackSpeed(double speed) async {

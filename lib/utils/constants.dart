@@ -32,6 +32,9 @@ class AppConstants {
   static const String settingPlaybackSpeed = 'playback_speed';
   static const String settingPitch = 'pitch';
   static const String settingSkipSilence = 'skip_silence';
+  static const String settingExcludedFolders = 'excluded_folders';
+  static const String settingIgnoredPaths = 'ignored_paths';
+  static const String settingMetadataOverrides = 'metadata_overrides';
 
   static const int maxRecentSearches = 8;
   static const List<int> crossfadeSecondsOptions = [0, 2, 4, 6, 8];

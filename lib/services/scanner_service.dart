@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../models/song_model.dart';
 import '../utils/constants.dart';
+import '../utils/library_tools.dart';
 import 'metadata_extractor.dart';
 
 class ScannerService {
@@ -41,7 +42,10 @@ class ScannerService {
     artVersion.value++;
   }
 
-  Future<List<Song>> scanAllSongs() async {
+  Future<List<Song>> scanAllSongs({
+    List<String> excludedFolders = const [],
+    List<String> ignoredPaths = const [],
+  }) async {
     final generation = _scanGeneration;
     final songs = await audioQuery.querySongs(
       sortType: SongSortType.DATE_ADDED,
@@ -56,6 +60,8 @@ class ScannerService {
       if (_scanGeneration != generation) break;
       if (!AppConstants.supportedExtensions.contains(audio.fileExtension.toLowerCase())) continue;
       if (audio.data.isEmpty) continue;
+      if (isPathInFolders(audio.data, excludedFolders)) continue;
+      if (isPathIgnored(audio.data, ignoredPaths)) continue;
 
       var durationMs = audio.duration ?? 0;
       var contentUri = audio.uri;
@@ -98,18 +104,28 @@ class ScannerService {
   }
 
   Future<List<String>> detectMusicFolders() async {
+    final counts = await detectMusicFoldersWithCounts();
+    return counts.keys.toList()..sort();
+  }
+
+  Future<Map<String, int>> detectMusicFoldersWithCounts() async {
     final songs = await audioQuery.querySongs(
       uriType: UriType.EXTERNAL,
     );
 
-    final folders = <String>{};
+    final counts = <String, int>{};
     for (final song in songs) {
-      final parts = song.data.split('/');
-      if (parts.length > 1) {
-        folders.add(parts.sublist(0, parts.length - 1).join('/'));
+      if (!AppConstants.supportedExtensions.contains(
+        song.fileExtension.toLowerCase(),
+      )) {
+        continue;
       }
+      final folder = libraryFolderOf(song.data);
+      if (folder.isEmpty) continue;
+      counts[folder] = (counts[folder] ?? 0) + 1;
     }
-    return folders.toList()..sort();
+    final sortedKeys = counts.keys.toList()..sort();
+    return {for (final key in sortedKeys) key: counts[key]!};
   }
 
   Future<List<Song>> scanForChanges(List<Song> existingSongs) async {

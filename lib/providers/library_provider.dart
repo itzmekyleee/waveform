@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/song_model.dart';
 import '../services/scanner_service.dart';
 import '../services/storage_service.dart';
+import '../utils/library_tools.dart';
 
 class LibraryProvider extends ChangeNotifier {
   final ScannerService _scanner;
@@ -15,18 +16,26 @@ class LibraryProvider extends ChangeNotifier {
   String _searchQuery = '';
   String _sortField = 'title';
   bool _sortAscending = true;
+  List<String> _excludedFolders = [];
+  List<String> _ignoredPaths = [];
 
   String get sortField => _sortField;
   bool get sortAscending => _sortAscending;
   DateTime? _lastScanTime;
 
-  LibraryProvider(this._scanner, this._storage);
+  LibraryProvider(this._scanner, this._storage) {
+    _excludedFolders = _storage.excludedFolders;
+    _ignoredPaths = _storage.ignoredPaths;
+  }
 
   List<Song> get allSongs => _allSongs;
   List<Song> get songs => _searchQuery.isEmpty ? _sortedAll : _sortedFiltered;
   bool get isLoading => _isLoading;
   bool get isScanning => _isScanning;
   String get searchQuery => _searchQuery;
+  List<String> get excludedFolders => List<String>.unmodifiable(_excludedFolders);
+  List<String> get ignoredPaths => List<String>.unmodifiable(_ignoredPaths);
+  List<Song> get storedSongs => _storage.getAllSongs();
 
   String _dedupeKey(Song s) =>
       '${s.title.trim().toLowerCase()}|${s.artist.trim().toLowerCase()}|${s.album.trim().toLowerCase()}';
@@ -116,16 +125,122 @@ class LibraryProvider extends ChangeNotifier {
         return parts.sublist(0, parts.length - 1).join('/') == folder;
       }).toList();
 
+  List<Song> _applyMetadataOverrides(List<Song> songs) {
+    final overrides = _storage.songMetadataOverrides;
+    if (overrides.isEmpty) return songs;
+    return [
+      for (final song in songs)
+        if (overrides[songOverrideKey(song)] case final override?)
+          song.copyWith(
+            title: override['title'] ?? song.title,
+            artist: override['artist'] ?? song.artist,
+            album: override['album'] ?? song.album,
+            genre: override['genre'] ?? song.genre,
+          )
+        else
+          song,
+    ];
+  }
+
   Future<void> loadLibrary() async {
     _isLoading = true;
     notifyListeners();
 
-    _allSongs = _dedupe(_storage.getAllSongs());
+    _excludedFolders = _storage.excludedFolders;
+    _ignoredPaths = _storage.ignoredPaths;
+    _allSongs = _dedupe(_applyMetadataOverrides(_storage.getAllSongs()));
     notifyListeners();
 
     await scanLibrary();
 
     _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> reloadFromStorage() async {
+    _excludedFolders = _storage.excludedFolders;
+    _ignoredPaths = _storage.ignoredPaths;
+    _allSongs = _dedupe(_applyMetadataOverrides(_storage.getAllSongs()));
+    if (_searchQuery.isNotEmpty) {
+      _filteredSongs = _filterSongs(_searchQuery);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setExcludedFolders(List<String> folders) async {
+    final normalized = <String>{};
+    for (final folder in folders) {
+      final value = normalizeLibraryPath(folder);
+      if (value.isNotEmpty) normalized.add(value);
+    }
+    _excludedFolders = normalized.toList()..sort();
+    await _storage.setExcludedFolders(_excludedFolders);
+    notifyListeners();
+  }
+
+  Future<Map<String, int>> detectMusicFoldersWithCounts() {
+    return _scanner.detectMusicFoldersWithCounts();
+  }
+
+  /// Clears the hidden-track list and rescans so those tracks can return to
+  /// the library.
+  Future<void> restoreHiddenSongs() async {
+    if (_ignoredPaths.isEmpty) return;
+    _ignoredPaths = [];
+    await _storage.setIgnoredPaths([]);
+    notifyListeners();
+    await scanLibrary();
+  }
+
+  /// Edits metadata in the app's library and saves an override so the change
+  /// survives future scans even when the OS won't let us rewrite file tags.
+  Future<void> updateSongsMetadata(List<Song> updatedSongs) async {
+    if (updatedSongs.isEmpty) return;
+    for (final updated in updatedSongs) {
+      final existing = _storage.getSong(updated.id);
+      final toSave = updated.copyWith(
+        playCount: existing?.playCount ?? updated.playCount,
+        lastPlayed: existing?.lastPlayed ?? updated.lastPlayed,
+      );
+      await _storage.saveSong(toSave);
+      await _storage.setSongMetadataOverride(
+        toSave,
+        title: toSave.title,
+        artist: toSave.artist,
+        album: toSave.album,
+        genre: toSave.genre,
+      );
+      final index = _allSongs.indexWhere((song) => song.id == toSave.id);
+      if (index >= 0) {
+        _allSongs[index] = toSave;
+      }
+    }
+    if (_searchQuery.isNotEmpty) {
+      _filteredSongs = _filterSongs(_searchQuery);
+    }
+    notifyListeners();
+  }
+
+  /// Hides songs from the library without deleting the audio files.
+  Future<void> removeSongsFromLibrary(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    final ids = songs.map((song) => song.id).toSet();
+    final ignored = <String>{
+      ..._ignoredPaths,
+      for (final song in songs)
+        if (normalizeLibraryPath(song.filePath).isNotEmpty)
+          normalizeLibraryPath(song.filePath),
+    };
+    _ignoredPaths = ignored.toList()..sort();
+    await _storage.setIgnoredPaths(_ignoredPaths);
+    await _storage.removeSongs(ids);
+    for (final song in songs) {
+      await _storage.removeSongMetadataOverride(song);
+    }
+    _allSongs.removeWhere((song) => ids.contains(song.id));
+    if (_searchQuery.isNotEmpty) {
+      _filteredSongs = _filterSongs(_searchQuery);
+    }
     notifyListeners();
   }
 
@@ -155,12 +270,19 @@ class LibraryProvider extends ChangeNotifier {
     try {
       _scanner.cancelScan();
       _scanner.reset();
-      final songs = await _scanner
-          .scanAllSongs()
+      final scanned = await _scanner
+          .scanAllSongs(
+            excludedFolders: _excludedFolders,
+            ignoredPaths: _ignoredPaths,
+          )
           .timeout(const Duration(seconds: 60));
+      final songs = _applyMetadataOverrides(scanned);
       _allSongs = _dedupe(songs);
+      if (_searchQuery.isNotEmpty) {
+        _filteredSongs = _filterSongs(_searchQuery);
+      }
       _lastScanTime = DateTime.now();
-      await _storage.saveSongs(songs);
+      await _storage.replaceSongs(songs);
       _scanner.notifyArtChanged();
     } on TimeoutException {
       _scanner.cancelScan();
@@ -170,19 +292,19 @@ class LibraryProvider extends ChangeNotifier {
     }
   }
 
+  List<Song> _filterSongs(String query) {
+    final q = query.toLowerCase();
+    return _allSongs.where((s) {
+      return s.displayTitle.toLowerCase().contains(q) ||
+          s.displayArtist.toLowerCase().contains(q) ||
+          s.displayAlbum.toLowerCase().contains(q) ||
+          s.genre.toLowerCase().contains(q);
+    }).toList();
+  }
+
   void search(String query) {
     _searchQuery = query;
-    if (query.isEmpty) {
-      _filteredSongs = [];
-    } else {
-      final q = query.toLowerCase();
-      _filteredSongs = _allSongs.where((s) {
-        return s.displayTitle.toLowerCase().contains(q) ||
-            s.displayArtist.toLowerCase().contains(q) ||
-            s.displayAlbum.toLowerCase().contains(q) ||
-            s.genre.toLowerCase().contains(q);
-      }).toList();
-    }
+    _filteredSongs = query.isEmpty ? [] : _filterSongs(query);
     notifyListeners();
   }
 

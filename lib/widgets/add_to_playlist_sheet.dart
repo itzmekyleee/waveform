@@ -15,12 +15,21 @@ import 'song_actions_sheet.dart';
 /// Opens a bottom sheet for adding [song] to an existing playlist or a brand
 /// new one.
 Future<void> showAddToPlaylistSheet(BuildContext context, Song song) {
+  return showAddToPlaylistSheetForSongs(context, [song]);
+}
+
+/// Opens the playlist picker for a batch of [songs].
+Future<void> showAddToPlaylistSheetForSongs(
+  BuildContext context,
+  List<Song> songs,
+) {
+  if (songs.isEmpty) return Future.value();
   final hostContext = context;
   final provider = context.read<PlaylistProvider>();
   return showGlassBottomSheet(
     hostContext,
     builder: (_) => _AddToPlaylistContent(
-      song: song,
+      songs: List<Song>.unmodifiable(songs),
       provider: provider,
       hostContext: hostContext,
     ),
@@ -28,12 +37,12 @@ Future<void> showAddToPlaylistSheet(BuildContext context, Song song) {
 }
 
 class _AddToPlaylistContent extends StatelessWidget {
-  final Song song;
+  final List<Song> songs;
   final PlaylistProvider provider;
   final BuildContext hostContext;
 
   const _AddToPlaylistContent({
-    required this.song,
+    required this.songs,
     required this.provider,
     required this.hostContext,
   });
@@ -46,6 +55,9 @@ class _AddToPlaylistContent extends StatelessWidget {
     final playlists = provider.playlists;
     final songById = {for (final s in library.allSongs) s.id: s};
     final accent = isDark ? const Color(0xFF9FB0E8) : const Color(0xFF314888);
+    final primary = songs.first;
+    final isBatch = songs.length > 1;
+    final selectedIds = songs.map((song) => song.id).toSet();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -56,11 +68,11 @@ class _AddToPlaylistContent extends StatelessWidget {
           child: Row(
             children: [
               AlbumArtWidget(
-                albumId: song.albumId,
-                title: song.displayTitle,
-                artist: song.displayArtist,
-                filePath: song.filePath,
-                contentUri: song.contentUri,
+                albumId: primary.albumId,
+                title: primary.displayTitle,
+                artist: primary.displayArtist,
+                filePath: primary.filePath,
+                contentUri: primary.contentUri,
                 size: 48,
                 borderRadius: 13,
               ),
@@ -81,7 +93,9 @@ class _AddToPlaylistContent extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      song.displayTitle,
+                      isBatch
+                          ? '${songs.length} songs'
+                          : primary.displayTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -93,7 +107,9 @@ class _AddToPlaylistContent extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      song.displayArtist,
+                      isBatch
+                          ? 'Choose a playlist for these tracks'
+                          : primary.displayArtist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -118,17 +134,22 @@ class _AddToPlaylistContent extends StatelessWidget {
         SheetActionTile(
           icon: Icons.playlist_add_rounded,
           label: 'New playlist',
-          subtitle: 'Create one and add this song',
+          subtitle: isBatch
+              ? 'Create one and add these songs'
+              : 'Create one and add this song',
           onTap: () async {
             final created = await showCreatePlaylistDialog(
               hostContext,
               provider,
-              addSong: song,
+              addSong: isBatch ? null : primary,
+              addSongs: isBatch ? songs : null,
             );
             if (created != null && hostContext.mounted) {
               showAppToast(
                 hostContext,
-                'Added to “${created.name}”',
+                isBatch
+                    ? 'Added ${songs.length} songs to “${created.name}”'
+                    : 'Added to “${created.name}”',
                 icon: Icons.playlist_add_check_rounded,
                 severity: ToastSeverity.success,
               );
@@ -182,7 +203,8 @@ class _AddToPlaylistContent extends StatelessWidget {
                 return _PlaylistPickerTile(
                   playlist: playlist,
                   songs: songs,
-                  alreadyAdded: playlist.songIds.contains(song.id),
+                  alreadyAdded: playlist.songIds.isNotEmpty &&
+                      selectedIds.every(playlist.songIds.contains),
                   onTap: () => _addToPlaylist(context, playlist),
                 );
               },
@@ -197,15 +219,20 @@ class _AddToPlaylistContent extends StatelessWidget {
     BuildContext sheetContext,
     Playlist playlist,
   ) async {
-    final alreadyAdded = playlist.songIds.contains(song.id);
+    final missingIds = [
+      for (final song in songs)
+        if (!playlist.songIds.contains(song.id)) song.id,
+    ];
     final sheetNavigator = Navigator.of(sheetContext);
-    if (alreadyAdded) {
+    if (missingIds.isEmpty) {
       HapticFeedback.lightImpact();
       sheetNavigator.pop();
       if (hostContext.mounted) {
         showAppToast(
           hostContext,
-          'Already in “${playlist.name}”',
+          songs.length == 1
+              ? 'Already in “${playlist.name}”'
+              : 'All ${songs.length} songs are already in “${playlist.name}”',
           icon: Icons.info_rounded,
           severity: ToastSeverity.info,
         );
@@ -214,12 +241,18 @@ class _AddToPlaylistContent extends StatelessWidget {
     }
 
     HapticFeedback.lightImpact();
-    await provider.addSongToPlaylist(playlist.id, song.id);
+    await provider.addSongsToPlaylist(playlist.id, missingIds);
     if (sheetNavigator.mounted) sheetNavigator.pop();
     if (hostContext.mounted) {
+      final message = songs.length == 1
+          ? 'Added to “${playlist.name}”'
+          : missingIds.length == songs.length
+          ? 'Added ${songs.length} songs to “${playlist.name}”'
+          : 'Added ${missingIds.length} of ${songs.length} songs to '
+                '“${playlist.name}”';
       showAppToast(
         hostContext,
-        'Added to “${playlist.name}”',
+        message,
         icon: Icons.playlist_add_check_rounded,
         severity: ToastSeverity.success,
       );

@@ -9,15 +9,24 @@ import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/audio_handler.dart';
+import '../../services/backup_service.dart';
+import '../../services/file_transfer_service.dart';
+import '../../services/playlist_transfer_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../../theme/transitions.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/audio_enhancement_sheets.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/playback_diagnostics_dialog.dart';
+import '../../widgets/song_actions_sheet.dart';
 import '../../widgets/song_tile.dart';
+import '../batch_actions_screen.dart';
+import '../duplicate_finder_screen.dart';
 import '../equalizer_screen.dart';
+import '../excluded_folders_screen.dart';
 import '../now_playing_screen.dart';
 
 class SettingsTab extends StatefulWidget {
@@ -33,7 +42,7 @@ class _SettingsTabState extends State<SettingsTab>
   late final List<Animation<double>> _fadeAnims;
   late final List<Animation<Offset>> _slideAnims;
 
-  static const _sectionCount = 6;
+  static const _sectionCount = 7;
 
   @override
   void initState() {
@@ -402,12 +411,107 @@ class _SettingsTabState extends State<SettingsTab>
                 _openSongList(context, 'Most Played', mostPlayed);
               },
             ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.checklist_rounded,
+              iconColor: const Color(0xFF7DB7FF),
+              title: 'Batch Actions',
+              subtitle: 'Select multiple songs to tag, organize, or hide',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                openModalScreen(context, const BatchActionsScreen());
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.copy_all_rounded,
+              iconColor: const Color(0xFF9E8FDB),
+              title: 'Duplicate Finder',
+              subtitle: 'Review repeated tracks and keep the best copy',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                openModalScreen(context, const DuplicateFinderScreen());
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.folder_off_rounded,
+              iconColor: const Color(0xFFFF9F6B),
+              title: 'Excluded Folders',
+              subtitle: library.excludedFolders.isEmpty
+                  ? 'Choose folders to leave out of your library'
+                  : '${library.excludedFolders.length} folder'
+                        '${library.excludedFolders.length == 1 ? '' : 's'} '
+                        'excluded',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                openModalScreen(context, const ExcludedFoldersScreen());
+              },
+            ),
           ],
         ),
         const SizedBox(height: 26),
 
         _buildAnimatedSection(
           index: 4,
+          label: 'Data',
+          children: [
+            _SettingsTile(
+              icon: Icons.playlist_add_rounded,
+              iconColor: const Color(0xFF5BB8A6),
+              title: 'Import M3U Playlist',
+              subtitle: 'Match songs from an .m3u or .m3u8 file',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _importM3u(context);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.playlist_play_rounded,
+              iconColor: const Color(0xFF7DB7FF),
+              title: 'Export M3U Playlist',
+              subtitle: 'Save a playlist as a portable file',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _showM3uExportSheet(context);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.backup_outlined,
+              iconColor: const Color(0xFF8FA3D9),
+              title: 'Export Backup',
+              subtitle: 'Songs, playlists, favorites, and settings',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _exportBackup(context);
+              },
+            ),
+            const _SettingsDivider(),
+            _SettingsTile(
+              icon: Icons.settings_backup_restore_rounded,
+              iconColor: const Color(0xFFE0C25A),
+              title: 'Restore Backup',
+              subtitle: 'Import a Waveform backup file',
+              trailing: _Chevron(color: scheme.onSurfaceVariant),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _restoreBackup(context);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+
+        _buildAnimatedSection(
+          index: 5,
           label: 'Now Playing',
           children: [
             _SettingsTile(
@@ -456,7 +560,7 @@ class _SettingsTabState extends State<SettingsTab>
         const SizedBox(height: 26),
 
         _buildAnimatedSection(
-          index: 5,
+          index: 6,
           label: 'About',
           children: [
             _SettingsTile(
@@ -533,6 +637,273 @@ class _SettingsTabState extends State<SettingsTab>
         );
       },
     );
+  }
+
+  Future<void> _importM3u(BuildContext context) async {
+    final library = context.read<LibraryProvider>();
+    final playlistProvider = context.read<PlaylistProvider>();
+    try {
+      final preview = await PlaylistTransferService.pickM3u(library.allSongs);
+      if (preview == null || !context.mounted) return;
+      if (preview.resolution.totalEntries == 0) {
+        showAppToast(
+          context,
+          'No tracks found in that M3U file',
+          icon: Icons.error_outline_rounded,
+          severity: ToastSeverity.error,
+        );
+        return;
+      }
+      if (!preview.hasMatches) {
+        showAppToast(
+          context,
+          'No tracks matched your library',
+          icon: Icons.search_off_rounded,
+          severity: ToastSeverity.warning,
+        );
+        return;
+      }
+
+      final matched = preview.resolution.matchedSongs.length;
+      final total = preview.resolution.totalEntries;
+      final summary = matched >= total
+          ? 'All $total tracks were matched in your library.'
+          : '$matched of $total tracks matched your library. Unmatched '
+                'entries will be skipped.';
+      final confirmed = await showWaveformConfirmDialog(
+        context,
+        title: 'Import “${preview.suggestedName}”?',
+        message:
+            '$summary\n\nA new playlist will be created with the matched '
+            'songs.',
+        confirmLabel: 'Import',
+      );
+      if (!confirmed || !context.mounted) return;
+
+      final playlist = playlistProvider.createPlaylist(preview.suggestedName);
+      await playlistProvider.addSongsToPlaylist(playlist.id, [
+        for (final song in preview.resolution.matchedSongs) song.id,
+      ]);
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        'Imported $matched song${matched == 1 ? '' : 's'}',
+        icon: Icons.playlist_add_check_rounded,
+        severity: ToastSeverity.success,
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        'Could not import playlist',
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    }
+  }
+
+  void _showM3uExportSheet(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xFF9FB0E8) : const Color(0xFF314888);
+    final library = context.read<LibraryProvider>();
+    final playlistProvider = context.read<PlaylistProvider>();
+    final songById = {for (final song in library.allSongs) song.id: song};
+    final entries = <(String, List<Song>)>[
+      ('All Songs', List<Song>.from(library.allSongs)),
+      for (final playlist in playlistProvider.playlists)
+        (
+          playlist.name,
+          [
+            for (final id in playlist.songIds)
+              if (songById[id] != null) songById[id]!,
+          ],
+        ),
+    ];
+
+    showGlassBottomSheet(
+      context,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'EXPORT M3U',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.8,
+                    color: accent,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Choose a playlist',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.1,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+            child: Divider(
+              height: 1,
+              thickness: 0.6,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.07),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.45,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 4),
+              children: [
+                for (final entry in entries)
+                  SheetActionTile(
+                    icon: Icons.queue_music_rounded,
+                    label: entry.$1,
+                    subtitle: entry.$2.isEmpty
+                        ? 'No songs'
+                        : '${entry.$2.length} song'
+                              '${entry.$2.length == 1 ? '' : 's'}',
+                    onTap: entry.$2.isEmpty
+                        ? null
+                        : () => _exportM3u(context, entry.$1, entry.$2),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _exportM3u(
+    BuildContext context,
+    String name,
+    List<Song> songs,
+  ) async {
+    try {
+      final saved = await PlaylistTransferService.exportM3u(
+        name: name,
+        songs: songs,
+      );
+      if (!context.mounted) return;
+      if (saved) {
+        showAppToast(
+          context,
+          'Playlist exported',
+          icon: Icons.file_download_done_rounded,
+          severity: ToastSeverity.success,
+        );
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        'Could not export playlist',
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    }
+  }
+
+  Future<void> _exportBackup(BuildContext context) async {
+    final storage = context.read<StorageService>();
+    try {
+      final content = BackupService.encodeBackup(storage);
+      final saved = await FileTransferService.saveTextFile(
+        fileName: BackupService.defaultFileName(),
+        content: content,
+        mimeType: 'application/json',
+      );
+      if (!context.mounted) return;
+      if (saved != null) {
+        showAppToast(
+          context,
+          'Backup exported',
+          icon: Icons.file_download_done_rounded,
+          severity: ToastSeverity.success,
+        );
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        'Could not export backup',
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    }
+  }
+
+  Future<void> _restoreBackup(BuildContext context) async {
+    final storage = context.read<StorageService>();
+    final themeProvider = context.read<ThemeProvider>();
+    final library = context.read<LibraryProvider>();
+    final playlistProvider = context.read<PlaylistProvider>();
+    final player = context.read<PlayerProvider>();
+    try {
+      final file = await FileTransferService.pickTextFile(
+        dialogTitle: 'Choose a Waveform backup',
+      );
+      if (file == null || !context.mounted) return;
+      final snapshot = BackupService.parseBackup(file.text);
+      final confirmed = await showWaveformConfirmDialog(
+        context,
+        title: 'Restore backup?',
+        message:
+            'This replaces your playlists and favorites and imports settings '
+            'from ${file.name}. Songs are matched against your current '
+            'library (${snapshot.songs.length} song entries in the backup).',
+        confirmLabel: 'Restore',
+        destructive: true,
+      );
+      if (!confirmed || !context.mounted) return;
+
+      final result = await BackupService.restoreBackup(storage, snapshot);
+      themeProvider.reloadFromStorage();
+      await library.reloadFromStorage();
+      playlistProvider.loadPlaylists();
+      player.refreshMetadataFromStorage();
+      await player.reloadFromStorage();
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        'Restored ${result.songsUpdated} songs and '
+        '${result.playlistsRestored} playlists',
+        icon: Icons.settings_backup_restore_rounded,
+        severity: ToastSeverity.success,
+      );
+    } on BackupFormatException catch (error) {
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        error.message,
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        'Could not restore that backup',
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    }
   }
 
   void _openSongList(BuildContext context, String title, List<Song> songs) {
