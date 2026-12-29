@@ -101,7 +101,7 @@ flutter run
 flutter build apk --release
 ```
 
-The APK will be generated at `build/app/outputs/flutter-apk/Waveform.apk`.
+The APK will be generated at `build/app/outputs/flutter-apk/app-release.apk`.
 
 Release signing is configured through `android/key.properties`, which is ignored by git. Copy `android/key.properties.example`, point `storeFile` at your keystore, and fill in the passwords and alias. When `android/key.properties` is absent, release builds fall back to debug signing so local builds still work. Cleartext HTTP traffic is disabled in the Android manifest.
 
