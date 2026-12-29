@@ -60,6 +60,22 @@ class PlaylistProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> addSongsToPlaylist(String playlistId, List<int> songIds) async {
+    final index = _playlists.indexWhere((p) => p.id == playlistId);
+    if (index < 0) return;
+    final playlist = _playlists[index];
+    var changed = false;
+    for (final songId in songIds) {
+      if (playlist.songIds.contains(songId)) continue;
+      playlist.songIds.add(songId);
+      changed = true;
+    }
+    if (!changed) return;
+    playlist.dateModified = DateTime.now();
+    await _storage.savePlaylist(playlist);
+    notifyListeners();
+  }
+
   Future<void> removeSongFromPlaylist(String playlistId, int songId) async {
     final index = _playlists.indexWhere((p) => p.id == playlistId);
     if (index >= 0) {

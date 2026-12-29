@@ -297,6 +297,10 @@ class PlayerProvider extends ChangeNotifier {
     await _audioHandler.reorderInQueue(oldIndex, newIndex);
   }
 
+  Future<void> clearQueue() async {
+    await _audioHandler.clearQueue();
+  }
+
   void startSleepTimer(int seconds) {
     cancelSleepTimer();
     _sleepTimerSecondsRemaining = seconds;

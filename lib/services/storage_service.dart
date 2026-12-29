@@ -66,6 +66,25 @@ class StorageService {
   int? get accentColorValue => getSetting(AppConstants.settingAccentColor);
   Future<void> setAccentColorValue(int? v) => setSetting(AppConstants.settingAccentColor, v);
 
+  List<String> get recentSearches =>
+      (getSetting(AppConstants.settingRecentSearches) as List?)?.cast<String>() ??
+      [];
+
+  Future<void> addRecentSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    final updated = List<String>.from(recentSearches)
+      ..removeWhere((item) => item.toLowerCase() == trimmed.toLowerCase())
+      ..insert(0, trimmed);
+    if (updated.length > AppConstants.maxRecentSearches) {
+      updated.removeRange(AppConstants.maxRecentSearches, updated.length);
+    }
+    await setSetting(AppConstants.settingRecentSearches, updated);
+  }
+
+  Future<void> clearRecentSearches() =>
+      setSetting(AppConstants.settingRecentSearches, <String>[]);
+
   // Songs
   List<Song> getAllSongs() => _songBox.values.toList();
 

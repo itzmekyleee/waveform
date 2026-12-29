@@ -12,6 +12,7 @@ import '../services/audio_handler.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
 import '../widgets/now_playing_view.dart';
+import '../widgets/queue_actions_sheet.dart';
 import '../widgets/queue_list.dart';
 
 class NowPlayingScreen extends StatefulWidget {
@@ -652,6 +653,23 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                       ],
                     ),
                   ),
+                  GestureDetector(
+                    onTap: () => showQueueActionsSheet(context),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 18,
+                        color: Colors.white.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: () => setState(() => _showQueue = false),
                     child: Container(

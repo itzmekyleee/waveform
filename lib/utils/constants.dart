@@ -21,6 +21,9 @@ class AppConstants {
   static const String settingShowQueueSidebar = 'show_queue_sidebar';
   static const String settingHideSidebarOnNowPlaying = 'hide_sidebar_on_now_playing';
   static const String settingAccentColor = 'accent_color';
+  static const String settingRecentSearches = 'recent_searches';
+
+  static const int maxRecentSearches = 8;
 
   static const int hiveSongTypeId = 0;
   static const int hivePlaylistTypeId = 1;

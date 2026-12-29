@@ -18,23 +18,34 @@ Future<Playlist?> showCreatePlaylistDialog(
   BuildContext context,
   PlaylistProvider provider, {
   Song? addSong,
+  List<Song>? addSongs,
 }) {
+  final extraCount = (addSongs?.length ?? 0) + (addSong == null ? 0 : 1);
+  final subtitle = switch (extraCount) {
+    0 => 'Give this collection a name.',
+    1 when addSong != null =>
+      'Name it, and “${addSong.displayTitle}” will be added right away.',
+    1 => 'Name it, and the song will be added right away.',
+    _ => 'Name it, and $extraCount songs will be added right away.',
+  };
   return showDialog<Playlist>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.58),
     builder: (_) => _PlaylistNameDialog<Playlist>(
       title: 'New playlist',
-      subtitle: addSong == null
-          ? 'Give this collection a name.'
-          : 'Name it, and “${addSong.displayTitle}” will be added right away.',
+      subtitle: subtitle,
       hintText: 'Playlist name',
       confirmLabel: 'Create',
       icon: Icons.playlist_add_rounded,
       prefixIcon: Icons.queue_music_rounded,
       onSubmit: (name) async {
         final playlist = provider.createPlaylist(name);
-        if (addSong != null) {
-          await provider.addSongToPlaylist(playlist.id, addSong.id);
+        final songIds = <int>[
+          if (addSong != null) addSong.id,
+          if (addSongs != null) ...addSongs.map((s) => s.id),
+        ];
+        if (songIds.isNotEmpty) {
+          await provider.addSongsToPlaylist(playlist.id, songIds);
         }
         return playlist;
       },

@@ -524,6 +524,29 @@ class WaveformAudioHandler extends BaseAudioHandler
     await _storage.setLastQueue(_queue.map((s) => s.id).toList());
   }
 
+  Future<void> clearQueue() async {
+    if (_queue.isEmpty && currentSong == null) return;
+    _loadGeneration++;
+    _sessionActive = false;
+    _queue.clear();
+    _currentIndex = -1;
+    _updateQueue();
+    try {
+      await _player.stop();
+      final concat = _player.audioSource as ConcatenatingAudioSource?;
+      if (concat != null) {
+        await concat.clear();
+      }
+    } catch (e) {
+      debugPrint('clearQueue error: $e');
+    }
+    mediaItem.add(null);
+    await _storage.setLastQueue(const []);
+    await _storage.setLastTrackId(null);
+    await _storage.setLastPosition(0);
+    _broadcastState();
+  }
+
   Future<void> reorderInQueue(int oldIndex, int newIndex) async {
     final song = _queue.removeAt(oldIndex);
     _queue.insert(newIndex, song);

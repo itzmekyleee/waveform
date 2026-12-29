@@ -11,9 +11,11 @@ import '../services/audio_handler.dart';
 import '../services/permission_service.dart';
 import '../main.dart' show audioServiceInitError;
 import '../models/song_model.dart';
+import '../theme/tokens.dart';
 import '../widgets/player_bar.dart';
 import '../widgets/song_actions_sheet.dart';
 import '../widgets/now_playing_view.dart';
+import '../widgets/queue_actions_sheet.dart';
 import '../widgets/queue_sidebar.dart';
 import '../widgets/queue_list.dart';
 import '../utils/constants.dart';
@@ -25,6 +27,7 @@ import 'library/playlists_screen.dart';
 import 'library/favorites_screen.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
 import 'library/settings_tab.dart';
+import 'global_search_screen.dart';
 import 'now_playing_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -218,6 +221,13 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyK &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      _openGlobalSearch();
+      return;
+    }
     final player = context.read<PlayerProvider>();
     if (event.logicalKey == LogicalKeyboardKey.space) {
       player.togglePlayPause();
@@ -232,6 +242,66 @@ class _HomeScreenState extends State<HomeScreen>
       final newVol = (player.volume - 0.1).clamp(0.0, 1.0);
       player.setVolume(newVol);
     }
+  }
+
+  void _openGlobalSearch() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        transitionDuration: AppDuration.page,
+        reverseTransitionDuration: AppDuration.page,
+        pageBuilder: (_, _, _) => const GlobalSearchScreen(),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.04),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildGlobalSearchButton(ThemeData theme) {
+    final isDark = theme.brightness == Brightness.dark;
+    final shortcut = defaultTargetPlatform == TargetPlatform.macOS
+        ? '⌘K'
+        : 'Ctrl+K';
+
+    return Tooltip(
+      message: _isDesktop ? 'Search ($shortcut)' : 'Search',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: _openGlobalSearch,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void openNowPlayingWide() {
@@ -1004,6 +1074,26 @@ class _HomeScreenState extends State<HomeScreen>
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  if (player.queue.isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      onPressed: () => showQueueActionsSheet(context),
+                      tooltip: 'Queue actions',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 30,
+                        minHeight: 30,
+                        maxWidth: 30,
+                        maxHeight: 30,
+                      ),
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 19,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1159,34 +1249,39 @@ class _HomeScreenState extends State<HomeScreen>
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: double.infinity,
-              child: AnimatedSwitcher(
-                duration: _tabDuration,
-                switchInCurve: _tabCurve,
-                switchOutCurve: _tabCurve,
-                transitionBuilder: (child, anim) => FadeTransition(
-                  opacity: anim,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, -0.15),
-                      end: Offset.zero,
-                    ).animate(anim),
-                    child: child,
-                  ),
-                ),
-                child: Align(
-                  key: ValueKey('title_$index'),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    title,
-                    textAlign: TextAlign.left,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+            Row(
+              children: [
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: _tabDuration,
+                    switchInCurve: _tabCurve,
+                    switchOutCurve: _tabCurve,
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, -0.15),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: Align(
+                      key: ValueKey('title_$index'),
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        title,
+                        textAlign: TextAlign.left,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                _buildGlobalSearchButton(theme),
+              ],
             ),
             AnimatedSwitcher(
               duration: _tabDuration,

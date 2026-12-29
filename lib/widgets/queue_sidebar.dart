@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/player_provider.dart';
 import '../utils/constants.dart';
+import 'queue_actions_sheet.dart';
 import 'queue_list.dart';
 
 class QueueSidebar extends StatelessWidget {
@@ -16,6 +17,7 @@ class QueueSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final queue = context.watch<PlayerProvider>().queue;
     final resolved =
         width ??
         (compact
@@ -58,6 +60,25 @@ class QueueSidebar extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  const Spacer(),
+                  if (queue.isNotEmpty)
+                    IconButton(
+                      onPressed: () => showQueueActionsSheet(context),
+                      tooltip: 'Queue actions',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                        maxWidth: 32,
+                        maxHeight: 32,
+                      ),
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
             ),
