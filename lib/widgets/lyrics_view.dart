@@ -53,6 +53,9 @@ class _LyricsViewState extends State<LyricsView> {
   bool _needsInitialScroll = true;
   List<GlobalKey> _lineKeys = const [];
   final ScrollController _scroll = ScrollController();
+  StreamSubscription<Duration>? _positionSub;
+  PlayerProvider? _player;
+  Duration _position = Duration.zero;
 
   @override
   void didChangeDependencies() {
@@ -62,6 +65,12 @@ class _LyricsViewState extends State<LyricsView> {
     final storage = context.read<StorageService>();
     _service = LyricsService(storage);
     _fontSize = storage.lyricsFontSize;
+    final player = context.read<PlayerProvider>();
+    _player = player;
+    _position = player.position;
+    _positionSub = player.audioHandler.player.positionStream.listen(
+      _handlePlayerPosition,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load();
     });
@@ -85,6 +94,7 @@ class _LyricsViewState extends State<LyricsView> {
       _active = -1;
       _needsInitialScroll = true;
       _lineKeys = const [];
+      _position = _player?.position ?? Duration.zero;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
       });
@@ -94,8 +104,30 @@ class _LyricsViewState extends State<LyricsView> {
 
   @override
   void dispose() {
+    _positionSub?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  int _activeIndexFor(Duration position) {
+    final document = _document;
+    if (document == null || !document.hasSyncedLines) return -1;
+    return document.activeLineIndex(position, userOffsetMs: _offsetMs);
+  }
+
+  void _handlePlayerPosition(Duration position) {
+    if (!mounted) return;
+    _position = position;
+    final next = _activeIndexFor(position);
+    if (next == _active) return;
+    setState(() => _active = next);
+    if (next >= 0) {
+      final jump = _needsInitialScroll;
+      _needsInitialScroll = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToActiveLine(next, jump: jump);
+      });
+    }
   }
 
   Future<void> _load({bool forceOnline = false}) async {
@@ -173,16 +205,20 @@ class _LyricsViewState extends State<LyricsView> {
   void _applyLoaded(LyricsLoadResult result) {
     final document = result.document;
     if (document == null) return;
+    final offsetMs = result.entry?.offsetMs ?? 0;
+    final active = document.hasSyncedLines
+        ? document.activeLineIndex(_position, userOffsetMs: offsetMs)
+        : -1;
     setState(() {
       _document = document;
       _entry = result.entry;
-      _offsetMs = result.entry?.offsetMs ?? 0;
+      _offsetMs = offsetMs;
       _fromCache = result.fromCache;
       _loading = false;
       _busy = false;
       _errorKind = null;
       _errorMessage = null;
-      _active = -1;
+      _active = active;
       _needsInitialScroll = true;
       _lineKeys = List<GlobalKey>.generate(
         document.lines.length,
@@ -190,7 +226,13 @@ class _LyricsViewState extends State<LyricsView> {
       );
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      if (!mounted) return;
+      if (_active >= 0) {
+        _needsInitialScroll = false;
+        _scrollToActiveLine(_active, jump: true);
+      } else if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
     });
   }
 
@@ -289,11 +331,23 @@ class _LyricsViewState extends State<LyricsView> {
   void _setOffset(int value) {
     final clamped = clampLyricsOffset(value);
     if (clamped == _offsetMs) return;
+    final previousActive = _active;
+    final document = _document;
+    final nextActive =
+        document != null && document.hasSyncedLines
+            ? document.activeLineIndex(_position, userOffsetMs: clamped)
+            : -1;
     setState(() {
       _offsetMs = clamped;
       _entry = _entry?.copyWith(offsetMs: clamped);
+      _active = nextActive;
       _needsInitialScroll = false;
     });
+    if (nextActive >= 0 && nextActive != previousActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToActiveLine(nextActive);
+      });
+    }
     final service = _service;
     if (service != null) unawaited(service.setOffset(widget.song, clamped));
   }
@@ -344,29 +398,13 @@ class _LyricsViewState extends State<LyricsView> {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerProvider>();
-    final document = _document;
-    final active = document != null && document.hasSyncedLines
-        ? document.activeLineIndex(player.position, userOffsetMs: _offsetMs)
-        : -1;
-    if (active != _active) {
-      _active = active;
-      if (active >= 0) {
-        final jump = _needsInitialScroll;
-        _needsInitialScroll = false;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _scrollToActiveLine(active, jump: jump);
-        });
-      }
-    }
-
     return Padding(
       padding: widget.padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeader(context),
-          Expanded(child: _buildBody(context, document, active)),
+          Expanded(child: _buildBody(context, _document, _active)),
         ],
       ),
     );
