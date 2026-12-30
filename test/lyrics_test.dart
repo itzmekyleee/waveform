@@ -356,4 +356,237 @@ void main() {
       expect(storage.lyricsFontSize, 12);
     });
   });
+
+  group('Online lyrics fallback and manual search', () {
+    late Directory tempDir;
+    late StorageService storage;
+
+    setUpAll(() async {
+      tempDir = await Directory.systemTemp.createTemp(
+        'waveform_online_lyrics_test',
+      );
+      Hive.init(tempDir.path);
+      if (!Hive.isAdapterRegistered(0)) {
+        Hive.registerAdapter(SongAdapter());
+      }
+      if (!Hive.isAdapterRegistered(1)) {
+        Hive.registerAdapter(PlaylistAdapter());
+      }
+      storage = StorageService();
+      await storage.init();
+    });
+
+    tearDownAll(() async {
+      await Hive.close();
+      await tempDir.delete(recursive: true);
+    });
+
+    setUp(() async {
+      await storage.clearLyricsCache();
+    });
+
+    test('falls back to lyrics.ovh and loads the cached source offline', () async {
+      var lrclibCalls = 0;
+      var ovhCalls = 0;
+      final online = OnlineLyricsFetcher(
+        lrclibFetch: (song) async {
+          lrclibCalls++;
+          return LyricsFetchResult.notFound();
+        },
+        ovhFetch: (song) async {
+          ovhCalls++;
+          return LyricsFetchResult.found(
+            raw: 'Plain fallback\nSecond line',
+            source: LyricsSource.lyricsOvh,
+          );
+        },
+      );
+      final service = LyricsService(
+        storage,
+        retryDelay: Duration.zero,
+        fetcher: online.fetch,
+      );
+      final song = _song(id: 21, path: '${tempDir.path}/fallback.mp3');
+
+      final first = await service.load(song);
+      expect(first.status, LyricsLoadStatus.loaded);
+      expect(first.fromCache, isFalse);
+      expect(first.entry!.source, LyricsSource.lyricsOvh);
+      expect(first.entry!.source.label, 'lyrics.ovh');
+      expect(first.document!.plainText, 'Plain fallback\nSecond line');
+      expect(lrclibCalls, 1);
+      expect(ovhCalls, 1);
+
+      final cached = await service.load(song);
+      expect(cached.status, LyricsLoadStatus.loaded);
+      expect(cached.fromCache, isTrue);
+      expect(cached.entry!.source, LyricsSource.lyricsOvh);
+      expect(cached.document!.plainText, 'Plain fallback\nSecond line');
+      expect(lrclibCalls, 1);
+      expect(ovhCalls, 1);
+    });
+
+    test('keeps LRCLIB result without calling fallback', () async {
+      var ovhCalls = 0;
+      final online = OnlineLyricsFetcher(
+        lrclibFetch: (song) async =>
+            LyricsFetchResult.found(raw: '[00:01.00]Synced lyrics'),
+        ovhFetch: (song) async {
+          ovhCalls++;
+          return LyricsFetchResult.found(
+            raw: 'Plain fallback',
+            source: LyricsSource.lyricsOvh,
+          );
+        },
+      );
+
+      final result = await online.fetch(_song(id: 22));
+      expect(result.status, LyricsFetchStatus.found);
+      expect(result.raw, '[00:01.00]Synced lyrics');
+      expect(result.source, LyricsSource.network);
+      expect(ovhCalls, 0);
+    });
+
+    test('search falls back to lyrics.ovh when LRCLIB has no results', () async {
+      var ovhSearchCalls = 0;
+      final online = OnlineLyricsFetcher(
+        lrclibSearch: (query) async => LyricsSearchResult.empty(),
+        ovhSearch: (query) async {
+          ovhSearchCalls++;
+          return LyricsSearchResult.results([
+            LyricsSearchCandidate(
+              title: query.title,
+              artist: query.artist,
+              album: '',
+              durationMs: query.durationMs,
+              raw: 'Plain fallback lyrics',
+              instrumental: false,
+              hasSyncedLyrics: false,
+              source: LyricsSource.lyricsOvh,
+            ),
+          ]);
+        },
+      );
+
+      final result = await online.search(
+        const LyricsSearchQuery(
+          title: 'Yellow',
+          artist: 'Coldplay',
+          durationMs: 267000,
+        ),
+      );
+      expect(result.status, LyricsSearchStatus.results);
+      expect(result.candidates, hasLength(1));
+      expect(result.candidates.single.source, LyricsSource.lyricsOvh);
+      expect(result.candidates.single.raw, 'Plain fallback lyrics');
+      expect(ovhSearchCalls, 1);
+    });
+
+    test('search uses LRCLIB results without calling fallback', () async {
+      var ovhSearchCalls = 0;
+      final online = OnlineLyricsFetcher(
+        lrclibSearch: (query) async => LyricsSearchResult.results([
+          LyricsSearchCandidate(
+            title: 'Yellow',
+            artist: 'Coldplay',
+            album: 'Parachutes',
+            durationMs: 267000,
+            raw: '[00:01.00]Look at the stars',
+            instrumental: false,
+            hasSyncedLyrics: true,
+            source: LyricsSource.network,
+          ),
+        ]),
+        ovhSearch: (query) async {
+          ovhSearchCalls++;
+          return LyricsSearchResult.empty();
+        },
+      );
+
+      final result = await online.search(
+        const LyricsSearchQuery(title: 'Yellow', artist: 'Coldplay'),
+      );
+      expect(result.status, LyricsSearchStatus.results);
+      expect(result.candidates.single.hasSyncedLyrics, isTrue);
+      expect(result.candidates.single.source, LyricsSource.network);
+      expect(ovhSearchCalls, 0);
+    });
+
+    test('manual search selection is saved and reloads offline', () async {
+      final service = LyricsService(
+        storage,
+        retryDelay: Duration.zero,
+        fetcher: (song) async => LyricsFetchResult.notFound(),
+        searchFetcher: (query) async {
+          expect(query.title, 'Yellow');
+          expect(query.artist, 'Coldplay');
+          expect(query.durationMs, 180000);
+          return LyricsSearchResult.results([
+            LyricsSearchCandidate(
+              title: 'Yellow',
+              artist: 'Coldplay',
+              album: 'Parachutes',
+              durationMs: 267000,
+              raw: '[00:01.00]Look at the stars',
+              instrumental: false,
+              hasSyncedLyrics: true,
+              source: LyricsSource.network,
+            ),
+          ]);
+        },
+      );
+
+      final results = await service.searchLyrics(
+        '  Yellow ',
+        ' Coldplay ',
+        durationMs: 180000,
+      );
+      expect(results.status, LyricsSearchStatus.results);
+      expect(results.candidates, hasLength(1));
+      final candidate = results.candidates.single;
+
+      final song = _song(id: 23, path: '${tempDir.path}/manual.mp3');
+      await storage.saveLyricsEntry(
+        service.keyFor(song),
+        LyricsCacheEntry(
+          raw: '[00:01.00]Old lyrics',
+          source: LyricsSource.network,
+          offsetMs: 750,
+          instrumental: false,
+          updatedAt: DateTime(2024),
+        ),
+      );
+
+      final saved = await service.saveCandidate(song, candidate);
+      expect(saved.status, LyricsLoadStatus.loaded);
+      expect(saved.fromCache, isFalse);
+      expect(saved.entry!.source, LyricsSource.network);
+      expect(saved.entry!.offsetMs, 750);
+      expect(saved.document!.lines.single.text, 'Look at the stars');
+      expect(storage.lyricsCacheCount, 1);
+
+      final offline = await service.load(song);
+      expect(offline.status, LyricsLoadStatus.loaded);
+      expect(offline.fromCache, isTrue);
+      expect(offline.entry!.offsetMs, 750);
+      expect(offline.document!.lines.single.text, 'Look at the stars');
+    });
+
+    test('manual search rejects blank queries without calling fetcher', () async {
+      var calls = 0;
+      final service = LyricsService(
+        storage,
+        retryDelay: Duration.zero,
+        searchFetcher: (query) async {
+          calls++;
+          return LyricsSearchResult.empty();
+        },
+      );
+
+      final result = await service.searchLyrics('   ', '');
+      expect(result.status, LyricsSearchStatus.empty);
+      expect(result.message, contains('title or artist'));
+      expect(calls, 0);
+    });
+  });
 }

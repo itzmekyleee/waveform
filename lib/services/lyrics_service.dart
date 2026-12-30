@@ -23,6 +23,7 @@ class LyricsFetchResult {
   final LyricsFetchStatus status;
   final String? raw;
   final bool instrumental;
+  final LyricsSource source;
   final String? message;
   final bool retryable;
 
@@ -30,6 +31,7 @@ class LyricsFetchResult {
     required this.status,
     this.raw,
     this.instrumental = false,
+    this.source = LyricsSource.network,
     this.message,
     this.retryable = true,
   });
@@ -37,11 +39,13 @@ class LyricsFetchResult {
   factory LyricsFetchResult.found({
     required String raw,
     bool instrumental = false,
+    LyricsSource source = LyricsSource.network,
   }) {
     return LyricsFetchResult._(
       status: LyricsFetchStatus.found,
       raw: raw,
       instrumental: instrumental,
+      source: source,
     );
   }
 
@@ -63,6 +67,78 @@ class LyricsFetchResult {
 }
 
 typedef LyricsRemoteFetcher = Future<LyricsFetchResult> Function(Song song);
+
+class LyricsSearchQuery {
+  final String title;
+  final String artist;
+  final int durationMs;
+
+  const LyricsSearchQuery({
+    required this.title,
+    required this.artist,
+    this.durationMs = 0,
+  });
+}
+
+class LyricsSearchCandidate {
+  final String title;
+  final String artist;
+  final String album;
+  final int durationMs;
+  final String raw;
+  final bool instrumental;
+  final bool hasSyncedLyrics;
+  final LyricsSource source;
+
+  const LyricsSearchCandidate({
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationMs,
+    required this.raw,
+    required this.instrumental,
+    required this.hasSyncedLyrics,
+    required this.source,
+  });
+}
+
+enum LyricsSearchStatus { results, empty, failed }
+
+class LyricsSearchResult {
+  final LyricsSearchStatus status;
+  final List<LyricsSearchCandidate> candidates;
+  final String? message;
+
+  const LyricsSearchResult._({
+    required this.status,
+    this.candidates = const [],
+    this.message,
+  });
+
+  factory LyricsSearchResult.results(List<LyricsSearchCandidate> candidates) {
+    return LyricsSearchResult._(
+      status: LyricsSearchStatus.results,
+      candidates: List.unmodifiable(candidates),
+    );
+  }
+
+  factory LyricsSearchResult.empty({String? message}) {
+    return LyricsSearchResult._(
+      status: LyricsSearchStatus.empty,
+      message: message,
+    );
+  }
+
+  factory LyricsSearchResult.failed({String? message}) {
+    return LyricsSearchResult._(
+      status: LyricsSearchStatus.failed,
+      message: message ?? "Couldn't search for lyrics.",
+    );
+  }
+}
+
+typedef LyricsSearchFetcher =
+    Future<LyricsSearchResult> Function(LyricsSearchQuery query);
 
 enum LyricsLoadStatus { loaded, notFound, failed }
 
@@ -123,15 +199,36 @@ class LyricsLoadResult {
 class LyricsService {
   final StorageService _storage;
   final LyricsRemoteFetcher _fetcher;
+  final LyricsSearchFetcher _searchFetcher;
   final int maxAttempts;
   final Duration retryDelay;
 
-  LyricsService(
-    this._storage, {
+  factory LyricsService(
+    StorageService storage, {
     LyricsRemoteFetcher? fetcher,
-    this.maxAttempts = 3,
-    this.retryDelay = const Duration(milliseconds: 450),
-  }) : _fetcher = fetcher ?? LrclibFetcher().fetch;
+    LyricsSearchFetcher? searchFetcher,
+    int maxAttempts = 3,
+    Duration retryDelay = const Duration(milliseconds: 450),
+  }) {
+    final online = fetcher == null || searchFetcher == null
+        ? OnlineLyricsFetcher()
+        : null;
+    return LyricsService._(
+      storage,
+      fetcher ?? online!.fetch,
+      searchFetcher ?? online!.search,
+      maxAttempts,
+      retryDelay,
+    );
+  }
+
+  LyricsService._(
+    this._storage,
+    this._fetcher,
+    this._searchFetcher,
+    this.maxAttempts,
+    this.retryDelay,
+  );
 
   String keyFor(Song song) => songOverrideKey(song);
 
@@ -195,7 +292,7 @@ class LyricsService {
       }
       final entry = LyricsCacheEntry(
         raw: raw,
-        source: LyricsSource.network,
+        source: result.source,
         offsetMs: existing?.offsetMs ?? 0,
         instrumental: instrumental,
         updatedAt: DateTime.now(),
@@ -217,6 +314,59 @@ class LyricsService {
     }
 
     return LyricsLoadResult.failed(message: result.message, attempts: attempts);
+  }
+
+  Future<LyricsSearchResult> searchLyrics(
+    String title,
+    String artist, {
+    int durationMs = 0,
+  }) async {
+    final query = LyricsSearchQuery(
+      title: title.trim(),
+      artist: artist.trim(),
+      durationMs: durationMs,
+    );
+    if (query.title.isEmpty && query.artist.isEmpty) {
+      return LyricsSearchResult.empty(
+        message: 'Enter a song title or artist to search.',
+      );
+    }
+    try {
+      return await _searchFetcher(query);
+    } catch (_) {
+      return LyricsSearchResult.failed(
+        message: "Couldn't search for lyrics. Check your connection.",
+      );
+    }
+  }
+
+  Future<LyricsLoadResult> saveCandidate(
+    Song song,
+    LyricsSearchCandidate candidate,
+  ) async {
+    final raw = candidate.raw.trim();
+    final document = parseLyricsText(
+      raw,
+      instrumental: candidate.instrumental,
+    );
+    if (document.isEmpty && !candidate.instrumental) {
+      return LyricsLoadResult.notFound();
+    }
+    final key = keyFor(song);
+    final existing = _storage.getLyricsEntry(key);
+    final entry = LyricsCacheEntry(
+      raw: raw,
+      source: candidate.source,
+      offsetMs: existing?.offsetMs ?? 0,
+      instrumental: candidate.instrumental,
+      updatedAt: DateTime.now(),
+    );
+    await _storage.saveLyricsEntry(key, entry);
+    return LyricsLoadResult.loaded(
+      document: document,
+      entry: entry,
+      fromCache: false,
+    );
   }
 
   Future<LyricsLoadResult> importLrcText(Song song, String raw) async {
@@ -402,25 +552,116 @@ class LrclibFetcher {
     }
   }
 
-  Future<_HttpPayload> _get(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  Future<LyricsSearchResult> search(LyricsSearchQuery query) async {
+    final title = query.title.trim();
+    final artist = query.artist.trim();
+    if (title.isEmpty && artist.isEmpty) {
+      return LyricsSearchResult.empty(
+        message: 'Enter a song title or artist to search.',
+      );
+    }
+
+    final params = <String, String>{
+      if (title.isNotEmpty) 'track_name': title,
+      if (artist.isNotEmpty) 'artist_name': artist,
+    };
+
     try {
-      return await _getWithClient(client, uri).timeout(_timeout);
-    } finally {
-      client.close(force: true);
+      final payload = await _get(
+        Uri.https('lrclib.net', '/api/search', params),
+      );
+      if (payload.statusCode == 404) {
+        return LyricsSearchResult.empty();
+      }
+      if (payload.statusCode != 200) {
+        final failure = _failureForStatus(payload.statusCode);
+        return LyricsSearchResult.failed(message: failure.message);
+      }
+      final decoded = jsonDecode(payload.body);
+      if (decoded is! List) {
+        return LyricsSearchResult.failed(
+          message: 'Lyrics service returned unreadable data.',
+        );
+      }
+
+      final candidates = <LyricsSearchCandidate>[];
+      final seen = <String>{};
+      for (final raw in decoded) {
+        if (raw is! Map) continue;
+        final candidate = _searchCandidateFromTrack(
+          Map<String, dynamic>.from(raw),
+        );
+        if (candidate == null) continue;
+        final key = [
+          candidate.title,
+          candidate.artist,
+          candidate.album,
+          candidate.durationMs,
+          candidate.hasSyncedLyrics,
+          candidate.raw,
+        ].join('|');
+        if (!seen.add(key)) continue;
+        candidates.add(candidate);
+        if (candidates.length >= 40) break;
+      }
+      if (candidates.isEmpty) return LyricsSearchResult.empty();
+      return LyricsSearchResult.results(candidates);
+    } on TimeoutException {
+      return LyricsSearchResult.failed(
+        message: 'The lyrics search timed out. Please try again.',
+      );
+    } on SocketException {
+      return LyricsSearchResult.failed(
+        message: "Couldn't reach the lyrics service. Check your connection.",
+      );
+    } on HandshakeException {
+      return LyricsSearchResult.failed(
+        message: "Couldn't connect securely to the lyrics service.",
+      );
+    } on HttpException {
+      return LyricsSearchResult.failed(
+        message: "Couldn't reach the lyrics service. Please try again.",
+      );
+    } on FormatException {
+      return LyricsSearchResult.failed(
+        message: 'Lyrics service returned unreadable data.',
+      );
+    } catch (_) {
+      return LyricsSearchResult.failed(
+        message: "Couldn't search for lyrics. Please try again.",
+      );
     }
   }
 
-  Future<_HttpPayload> _getWithClient(HttpClient client, Uri uri) async {
-    final request = await client.getUrl(uri);
-    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    request.headers.set(
-      HttpHeaders.userAgentHeader,
-      'Waveform/1.0 (offline music player)',
+  LyricsSearchCandidate? _searchCandidateFromTrack(Map<String, dynamic> json) {
+    final syncedRaw = (json['syncedLyrics'] as String?)?.trim() ?? '';
+    final plainRaw = (json['plainLyrics'] as String?)?.trim() ?? '';
+    final instrumental = json['instrumental'] == true;
+    final raw = syncedRaw.isNotEmpty ? syncedRaw : plainRaw;
+    if (raw.isEmpty && !instrumental) return null;
+
+    final title = (json['trackName'] ?? json['name'] ?? '').toString().trim();
+    final artist = (json['artistName'] ?? '').toString().trim();
+    final album = (json['albumName'] ?? '').toString().trim();
+    final duration = json['duration'];
+    final durationMs = duration is num && duration > 0
+        ? (duration * 1000).round()
+        : 0;
+
+    return LyricsSearchCandidate(
+      title: title,
+      artist: artist,
+      album: album,
+      durationMs: durationMs,
+      raw: raw,
+      instrumental: instrumental,
+      hasSyncedLyrics: syncedRaw.isNotEmpty,
+      source: LyricsSource.network,
     );
-    final response = await request.close();
-    final body = await response.transform(utf8.decoder).join();
-    return _HttpPayload(statusCode: response.statusCode, body: body);
+  }
+
+  Future<_HttpPayload> _get(Uri uri) async {
+    return _httpGet(uri, timeout: _timeout);
   }
 
   LyricsFetchResult _failureForStatus(int statusCode) {
@@ -507,4 +748,202 @@ class LrclibFetcher {
   String _normalize(String value) {
     return value.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
+}
+
+/// Plain-lyrics fallback backed by api.lyrics.ovh.
+class LyricsOvhFetcher {
+  static const Duration _timeout = Duration(seconds: 12);
+
+  Future<LyricsFetchResult> fetch(Song song) {
+    final title = song.title.trim().isEmpty
+        ? song.displayTitle
+        : song.title.trim();
+    final artist = song.artist.trim().isEmpty
+        ? song.displayArtist
+        : song.artist.trim();
+    return fetchText(title: title, artist: artist);
+  }
+
+  Future<LyricsFetchResult> fetchText({
+    required String title,
+    required String artist,
+  }) async {
+    if (title.trim().isEmpty || artist.trim().isEmpty) {
+      return LyricsFetchResult.notFound();
+    }
+
+    final uri = Uri(
+      scheme: 'https',
+      host: 'api.lyrics.ovh',
+      pathSegments: ['v1', artist.trim(), title.trim()],
+    );
+
+    try {
+      final payload = await _httpGet(uri, timeout: _timeout);
+      if (payload.statusCode == 404) return LyricsFetchResult.notFound();
+      if (payload.statusCode != 200) {
+        return _failureForStatus(payload.statusCode);
+      }
+      final decoded = jsonDecode(payload.body);
+      if (decoded is! Map) {
+        return LyricsFetchResult.failed(
+          message: 'Lyrics service returned an unexpected response.',
+        );
+      }
+      final lyrics = decoded['lyrics'];
+      if (lyrics is! String || lyrics.trim().isEmpty) {
+        return LyricsFetchResult.notFound();
+      }
+      return LyricsFetchResult.found(
+        raw: lyrics.trim(),
+        source: LyricsSource.lyricsOvh,
+      );
+    } on TimeoutException {
+      return LyricsFetchResult.failed(
+        message: "The lyrics service timed out. Please try again.",
+      );
+    } on SocketException {
+      return LyricsFetchResult.failed(
+        message: "Couldn't reach the lyrics service. Check your connection.",
+      );
+    } on HandshakeException {
+      return LyricsFetchResult.failed(
+        message: "Couldn't connect securely to the lyrics service.",
+      );
+    } on HttpException {
+      return LyricsFetchResult.failed(
+        message: "Couldn't reach the lyrics service. Please try again.",
+      );
+    } on FormatException {
+      return LyricsFetchResult.failed(
+        message: 'Lyrics service returned unreadable data.',
+      );
+    } catch (_) {
+      return LyricsFetchResult.failed(
+        message: "Couldn't reach the lyrics service. Please try again.",
+      );
+    }
+  }
+
+  Future<LyricsSearchResult> search(LyricsSearchQuery query) async {
+    final title = query.title.trim();
+    final artist = query.artist.trim();
+    if (title.isEmpty || artist.isEmpty) return LyricsSearchResult.empty();
+
+    final result = await fetchText(title: title, artist: artist);
+    if (result.status == LyricsFetchStatus.found) {
+      return LyricsSearchResult.results([
+        LyricsSearchCandidate(
+          title: title,
+          artist: artist,
+          album: '',
+          durationMs: query.durationMs,
+          raw: result.raw ?? '',
+          instrumental: result.instrumental,
+          hasSyncedLyrics: false,
+          source: LyricsSource.lyricsOvh,
+        ),
+      ]);
+    }
+    if (result.status == LyricsFetchStatus.failed) {
+      return LyricsSearchResult.failed(message: result.message);
+    }
+    return LyricsSearchResult.empty();
+  }
+
+  LyricsFetchResult _failureForStatus(int statusCode) {
+    if (statusCode == 429 || statusCode >= 500) {
+      return LyricsFetchResult.failed(
+        message: 'The lyrics service is busy. Please try again shortly.',
+      );
+    }
+    return LyricsFetchResult.failed(
+      message: "Couldn't reach the lyrics service. Please try again.",
+      retryable: false,
+    );
+  }
+}
+
+/// Fetches synced/plain lyrics from LRCLIB and falls back to lyrics.ovh for
+/// plain lyrics when LRCLIB has no match (or cannot be reached).
+class OnlineLyricsFetcher {
+  final LyricsRemoteFetcher _lrclibFetch;
+  final LyricsRemoteFetcher _ovhFetch;
+  final LyricsSearchFetcher _lrclibSearch;
+  final LyricsSearchFetcher _ovhSearch;
+
+  factory OnlineLyricsFetcher({
+    LyricsRemoteFetcher? lrclibFetch,
+    LyricsRemoteFetcher? ovhFetch,
+    LyricsSearchFetcher? lrclibSearch,
+    LyricsSearchFetcher? ovhSearch,
+  }) {
+    final lrclib = LrclibFetcher();
+    final ovh = LyricsOvhFetcher();
+    return OnlineLyricsFetcher._(
+      lrclibFetch ?? lrclib.fetch,
+      ovhFetch ?? ovh.fetch,
+      lrclibSearch ?? lrclib.search,
+      ovhSearch ?? ovh.search,
+    );
+  }
+
+  OnlineLyricsFetcher._(
+    this._lrclibFetch,
+    this._ovhFetch,
+    this._lrclibSearch,
+    this._ovhSearch,
+  );
+
+  Future<LyricsFetchResult> fetch(Song song) async {
+    final primary = await _lrclibFetch(song);
+    if (primary.status == LyricsFetchStatus.found) return primary;
+
+    final fallback = await _ovhFetch(song);
+    if (fallback.status == LyricsFetchStatus.found) return fallback;
+    if (primary.status == LyricsFetchStatus.failed) return primary;
+    if (fallback.status == LyricsFetchStatus.failed) return fallback;
+    return primary;
+  }
+
+  Future<LyricsSearchResult> search(LyricsSearchQuery query) async {
+    final primary = await _lrclibSearch(query);
+    if (primary.status == LyricsSearchStatus.results &&
+        primary.candidates.isNotEmpty) {
+      return primary;
+    }
+
+    final fallback = await _ovhSearch(query);
+    if (fallback.status == LyricsSearchStatus.results &&
+        fallback.candidates.isNotEmpty) {
+      return fallback;
+    }
+    if (primary.status == LyricsSearchStatus.failed) return primary;
+    if (fallback.status == LyricsSearchStatus.failed) return fallback;
+    return primary;
+  }
+}
+
+Future<_HttpPayload> _httpGet(
+  Uri uri, {
+  required Duration timeout,
+}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    return await _getWithClient(client, uri).timeout(timeout);
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<_HttpPayload> _getWithClient(HttpClient client, Uri uri) async {
+  final request = await client.getUrl(uri);
+  request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+  request.headers.set(
+    HttpHeaders.userAgentHeader,
+    'Waveform/1.0 (offline music player)',
+  );
+  final response = await request.close();
+  final body = await response.transform(utf8.decoder).join();
+  return _HttpPayload(statusCode: response.statusCode, body: body);
 }

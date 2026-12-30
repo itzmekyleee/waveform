@@ -14,6 +14,7 @@ import '../services/storage_service.dart';
 import '../utils/constants.dart';
 import 'app_toast.dart';
 import 'lyrics_controls.dart';
+import 'lyrics_search_sheet.dart';
 
 class LyricsView extends StatefulWidget {
   final Song song;
@@ -230,6 +231,54 @@ class _LyricsViewState extends State<LyricsView> {
     }
   }
 
+  Future<void> _searchLyrics() async {
+    if (_busy) return;
+    final service = _service;
+    if (service == null) return;
+    final startingRequestId = _requestId;
+    final candidate = await showLyricsSearchSheet(
+      context,
+      song: widget.song,
+      service: service,
+    );
+    if (!mounted || candidate == null || _requestId != startingRequestId) {
+      return;
+    }
+
+    final requestId = ++_requestId;
+    setState(() => _busy = true);
+    try {
+      final result = await service.saveCandidate(widget.song, candidate);
+      if (!mounted || requestId != _requestId) return;
+      if (result.status != LyricsLoadStatus.loaded || result.document == null) {
+        setState(() => _busy = false);
+        showAppToast(
+          context,
+          'That result had no usable lyrics',
+          icon: Icons.search_off_rounded,
+          severity: ToastSeverity.warning,
+        );
+        return;
+      }
+      _applyLoaded(result);
+      showAppToast(
+        context,
+        'Lyrics saved for offline use',
+        icon: Icons.lyrics_rounded,
+        severity: ToastSeverity.success,
+      );
+    } catch (_) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() => _busy = false);
+      showAppToast(
+        context,
+        'Could not save those lyrics',
+        icon: Icons.error_outline_rounded,
+        severity: ToastSeverity.error,
+      );
+    }
+  }
+
   void _setFontSize(double value) {
     final clamped = clampLyricsFontSize(value);
     setState(() => _fontSize = clamped);
@@ -284,7 +333,7 @@ class _LyricsViewState extends State<LyricsView> {
     final kind = document.hasSyncedLines ? 'Synced' : 'Plain text';
     final source = _entry?.source.label ?? 'Saved offline';
     final parts = <String>[kind, source];
-    if (_fromCache && _entry?.source == LyricsSource.network) {
+    if (_fromCache && (_entry?.source.isOnline ?? false)) {
       parts.add('Saved offline');
     }
     if (_offsetMs != 0 && document.hasSyncedLines) {
@@ -369,6 +418,11 @@ class _LyricsViewState extends State<LyricsView> {
               ),
             ),
           _LyricsIconButton(
+            icon: Icons.search_rounded,
+            tooltip: 'Search lyrics',
+            onTap: _busy || _loading ? null : _searchLyrics,
+          ),
+          _LyricsIconButton(
             icon: Icons.upload_file_rounded,
             tooltip: 'Load .lrc file',
             onTap: _busy ? null : _pickLrc,
@@ -406,6 +460,7 @@ class _LyricsViewState extends State<LyricsView> {
         message: _errorMessage,
         busy: _busy,
         onRetry: () => _load(forceOnline: true),
+        onSearch: _searchLyrics,
         onImport: _pickLrc,
       );
     }
@@ -423,6 +478,7 @@ class _LyricsViewState extends State<LyricsView> {
       message: 'No lyrics were found in this file.',
       busy: _busy,
       onRetry: () => _load(forceOnline: true),
+      onSearch: _searchLyrics,
       onImport: _pickLrc,
     );
   }
@@ -622,6 +678,7 @@ class _LyricsErrorState extends StatelessWidget {
   final String? message;
   final bool busy;
   final VoidCallback onRetry;
+  final VoidCallback onSearch;
   final VoidCallback onImport;
 
   const _LyricsErrorState({
@@ -629,6 +686,7 @@ class _LyricsErrorState extends StatelessWidget {
     required this.message,
     required this.busy,
     required this.onRetry,
+    required this.onSearch,
     required this.onImport,
   });
 
@@ -639,10 +697,10 @@ class _LyricsErrorState extends StatelessWidget {
     final detail = message?.trim().isNotEmpty == true
         ? message!
         : notFound
-        ? 'Waveform couldn’t find lyrics for this track. Try again or load '
-              'a .lrc file.'
-        : 'Check your connection and try again, or load a .lrc file from '
-              'your device.';
+        ? 'Waveform couldn’t find lyrics for this track. Search by title or '
+              'artist, try again, or load a .lrc file.'
+        : 'Check your connection and try again, search by title or artist, '
+              'or load a .lrc file from your device.';
 
     return Center(
       child: SingleChildScrollView(
@@ -699,6 +757,25 @@ class _LyricsErrorState extends StatelessWidget {
                     foregroundColor: Colors.black,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 18,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('lyrics_search'),
+                  onPressed: busy ? null : onSearch,
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: const Text('Search'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.24),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
                       vertical: 11,
                     ),
                     shape: RoundedRectangleBorder(

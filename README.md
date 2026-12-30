@@ -44,7 +44,8 @@ It was built as a personal project to learn Flutter from the ground up, with a f
 
 ### Lyrics, Tagging & Backup
 - **Offline-first lyrics** — synced LRC lyrics with auto-scroll, line seeking, per-song timing offset, and adjustable text size
-- **LRC import & caching** — import `.lrc` files, read local sidecar lyrics, and cache fetched lyrics for offline playback
+- **Online lyrics & manual search** — fetch synced or plain lyrics from LRCLIB with a lyrics.ovh fallback, search manually by title and artist, and cache selected results for offline playback
+- **LRC import & caching** — import `.lrc` files and read local sidecar lyrics alongside saved online lyrics
 - **Tag editor** — edit title, artist, album, and genre for one or many songs and refresh the local library
 - **Backup & restore** — export and import library data, playlists, favorites, and settings as JSON
 - **M3U playlists** — export playlists and import existing M3U files

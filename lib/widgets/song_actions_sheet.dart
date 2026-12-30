@@ -42,19 +42,19 @@ Future<void> showSongActionsSheet(
   );
 }
 
-Future<void> showGlassBottomSheet(
+Future<T?> showGlassBottomSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   double maxWidth = 420,
 }) {
-  return _showGlassSheet(
+  return _showGlassSheet<T>(
     context: context,
     maxWidth: maxWidth,
     builder: builder,
   );
 }
 
-Future<void> _showGlassSheet({
+Future<T?> _showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   double maxWidth = 480,
@@ -63,7 +63,7 @@ Future<void> _showGlassSheet({
   final isDark = theme.brightness == Brightness.dark;
   final radius = BorderRadius.circular(26);
 
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<T>(
     context: context,
     backgroundColor: Colors.transparent,
     elevation: 0,

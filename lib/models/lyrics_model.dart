@@ -1,11 +1,15 @@
-enum LyricsSource { network, sidecar, imported }
+enum LyricsSource { network, lyricsOvh, sidecar, imported }
 
 extension LyricsSourceLabel on LyricsSource {
   String get label => switch (this) {
     LyricsSource.network => 'LRCLIB',
+    LyricsSource.lyricsOvh => 'lyrics.ovh',
     LyricsSource.sidecar => 'Local .lrc',
     LyricsSource.imported => 'Imported .lrc',
   };
+
+  bool get isOnline =>
+      this == LyricsSource.network || this == LyricsSource.lyricsOvh;
 
   static LyricsSource fromName(String? value) {
     return LyricsSource.values.firstWhere(
