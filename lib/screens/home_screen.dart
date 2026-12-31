@@ -864,7 +864,7 @@ class _HomeScreenState extends State<HomeScreen>
                         alignment: Alignment.centerLeft,
                         minWidth: queueWidth,
                         maxWidth: queueWidth,
-                        child: Opacity(opacity: t, child: child),
+                        child: child,
                       ),
                     ),
                   );

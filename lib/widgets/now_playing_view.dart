@@ -405,10 +405,12 @@ class NowPlayingComposition extends StatelessWidget {
           const SizedBox(height: 12),
           SizedBox(
             height: 44,
-            child: WaveformVisualizer(
-              player: player.audioHandler.player,
-              active: active,
-              color: Colors.white.withValues(alpha: 0.8),
+            child: RepaintBoundary(
+              child: WaveformVisualizer(
+                player: player.audioHandler.player,
+                active: active,
+                color: Colors.white.withValues(alpha: 0.8),
+              ),
             ),
           ),
         ],
@@ -427,7 +429,9 @@ class NowPlayingComposition extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const TrackProgress(interactive: true, showTimes: true),
+          const RepaintBoundary(
+            child: TrackProgress(interactive: true, showTimes: true),
+          ),
           SizedBox(height: _isSplit ? 18 : 12),
           _transport(context),
           SizedBox(height: _isSplit ? 12 : 8),

@@ -86,19 +86,18 @@ class _SectionSwitcherState extends State<SectionSwitcher>
                   if (_leavingChild != null && t < 1.0)
                     Transform.translate(
                       offset: Offset(-_direction * width * leaving, 0),
-                      child: Opacity(
-                        opacity: (1 - t).clamp(0.0, 1.0),
-                        child: IgnorePointer(
-                          child: ExcludeSemantics(child: _leavingChild),
+                      child: RepaintBoundary(
+                        child: TickerMode(
+                          enabled: false,
+                          child: IgnorePointer(
+                            child: ExcludeSemantics(child: _leavingChild),
+                          ),
                         ),
                       ),
                     ),
                   Transform.translate(
                     offset: Offset(_direction * width * (1 - entering), 0),
-                    child: Opacity(
-                      opacity: t.clamp(0.0, 1.0),
-                      child: _currentChild,
-                    ),
+                    child: RepaintBoundary(child: _currentChild),
                   ),
                 ],
               );

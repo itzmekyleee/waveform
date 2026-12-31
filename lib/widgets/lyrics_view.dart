@@ -639,12 +639,14 @@ class _LyricsLoadingState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: Colors.white.withValues(alpha: 0.75),
+          RepaintBoundary(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Colors.white.withValues(alpha: 0.75),
+              ),
             ),
           ),
           const SizedBox(height: 14),
