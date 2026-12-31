@@ -124,10 +124,10 @@ class LyricsTimingControl extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final value = clampLyricsOffset(offsetMs);
 
-    void apply(int next) {
+    void apply(int next, {bool haptic = true}) {
       final clamped = clampLyricsOffset(next);
       if (clamped == value) return;
-      HapticFeedback.selectionClick();
+      if (haptic) HapticFeedback.selectionClick();
       onChanged(clamped);
     }
 
@@ -155,17 +155,36 @@ class LyricsTimingControl extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 4),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+          ),
+          child: Slider(
+            key: const ValueKey('lyrics_offset_slider'),
+            value: value.toDouble(),
+            min: -AppConstants.lyricsMaxOffsetMs.toDouble(),
+            max: AppConstants.lyricsMaxOffsetMs.toDouble(),
+            divisions: 240,
+            label: formatLyricsOffset(value),
+            onChanged: (next) => apply(next.round(), haptic: false),
+          ),
+        ),
+        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             for (final (label, delta) in const [
-              ('-0.5s', -500),
+              ('-10s', -10000),
+              ('-1s', -1000),
               ('-0.1s', -100),
               ('Reset', 0),
               ('+0.1s', 100),
-              ('+0.5s', 500),
+              ('+1s', 1000),
+              ('+10s', 10000),
             ])
               _TimingChip(
                 label: label,
@@ -176,7 +195,8 @@ class LyricsTimingControl extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          'Positive values show lyrics later so they line up with the audio.',
+          'Positive values delay the lyrics. Use +10s, +1s, or the slider '
+          'for songs with a long intro.',
           style: TextStyle(
             fontSize: 11.5,
             height: 1.35,

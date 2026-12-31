@@ -344,11 +344,14 @@ void main() {
       final song = _song(path: '${filesDir.path}/clamp.mp3');
       await service.importLrcText(song, '[00:01.00]Line');
 
+      await service.setOffset(song, 15000);
+      expect(service.getCachedEntry(song)!.offsetMs, 15000);
+
       await service.setOffset(song, 999999);
-      expect(service.getCachedEntry(song)!.offsetMs, 10000);
+      expect(service.getCachedEntry(song)!.offsetMs, 120000);
 
       await service.setOffset(song, -999999);
-      expect(service.getCachedEntry(song)!.offsetMs, -10000);
+      expect(service.getCachedEntry(song)!.offsetMs, -120000);
 
       await service.setFontSize(100);
       expect(storage.lyricsFontSize, 28);

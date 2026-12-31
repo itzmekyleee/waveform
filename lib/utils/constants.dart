@@ -41,7 +41,7 @@ class AppConstants {
   static const double lyricsDefaultFontSize = 15.0;
   static const double lyricsMinFontSize = 12.0;
   static const double lyricsMaxFontSize = 28.0;
-  static const int lyricsMaxOffsetMs = 10000;
+  static const int lyricsMaxOffsetMs = 120000;
 
   static const int maxRecentSearches = 8;
   static const List<int> crossfadeSecondsOptions = [0, 2, 4, 6, 8];
