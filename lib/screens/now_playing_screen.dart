@@ -15,6 +15,7 @@ import '../widgets/lyrics_view.dart';
 import '../widgets/now_playing_view.dart';
 import '../widgets/queue_actions_sheet.dart';
 import '../widgets/queue_list.dart';
+import '../widgets/section_switcher.dart';
 
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
@@ -433,13 +434,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                             horizontal: split ? 32 : 20,
                           );
                           _viewportWidth = width - padding.horizontal;
+                          final sectionActive = _showQueue || _showLyrics;
+                          final chromeHeight = split ? 40.0 : 44.0;
 
-                          return Column(
+                          return Stack(
+                            fit: StackFit.expand,
                             children: [
-                              if (!_showQueue && !_showLyrics)
-                                _buildDismissChrome(split: split),
-                              Expanded(
-                                child: _SectionSwitcher(
+                              Positioned.fill(
+                                child: SectionSwitcher(
                                   section: _showQueue
                                       ? 1
                                       : (_showLyrics ? 2 : 0),
@@ -490,13 +492,32 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                                                 padding: EdgeInsets.only(
                                                   left: padding.left,
                                                   right: padding.right,
-                                                  top: split ? 8 : 0,
+                                                  top:
+                                                      chromeHeight +
+                                                      (split ? 8 : 0),
                                                   bottom: split ? 8 : 0,
                                                 ),
                                               ),
                                             );
                                           },
                                         ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                child: IgnorePointer(
+                                  ignoring: sectionActive,
+                                  child: ExcludeSemantics(
+                                    excluding: sectionActive,
+                                    child: AnimatedOpacity(
+                                      opacity: sectionActive ? 0 : 1,
+                                      duration: const Duration(milliseconds: 220),
+                                      curve: Curves.easeOutCubic,
+                                      child: _buildDismissChrome(split: split),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -791,95 +812,6 @@ class _NowPlayingIdentity {
 
   @override
   int get hashCode => Object.hash(song?.id, isPlaying, currentIndex, queueHash);
-}
-
-class _SectionSwitcher extends StatefulWidget {
-  final int section;
-  final Widget child;
-
-  const _SectionSwitcher({required this.section, required this.child});
-
-  @override
-  State<_SectionSwitcher> createState() => _SectionSwitcherState();
-}
-
-class _SectionSwitcherState extends State<_SectionSwitcher>
-    with SingleTickerProviderStateMixin {
-  static const Duration _duration = Duration(milliseconds: 360);
-
-  late final AnimationController _controller;
-  late Widget _currentChild;
-  Widget? _leavingChild;
-  int _direction = 1;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentChild = widget.child;
-    _controller =
-        AnimationController(vsync: this, duration: _duration, value: 1)
-          ..addStatusListener((status) {
-            if (status == AnimationStatus.completed && mounted) {
-              setState(() => _leavingChild = null);
-            }
-          });
-  }
-
-  @override
-  void didUpdateWidget(_SectionSwitcher oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.section != widget.section) {
-      _direction = widget.section > oldWidget.section ? 1 : -1;
-      setState(() {
-        _leavingChild = _currentChild;
-        _currentChild = widget.child;
-        _controller.forward(from: 0);
-      });
-    } else if (!_controller.isAnimating) {
-      setState(() => _currentChild = widget.child);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        return AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final t = _controller.value;
-            final entering = Curves.easeOutCubic.transform(t);
-            final leaving = Curves.easeInCubic.transform(t);
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                if (_leavingChild != null && t < 1.0)
-                  Transform.translate(
-                    offset: Offset(-_direction * width * leaving, 0),
-                    child: Opacity(
-                      opacity: 1 - t,
-                      child: IgnorePointer(child: _leavingChild),
-                    ),
-                  ),
-                Transform.translate(
-                  offset: Offset(_direction * width * (1 - entering), 0),
-                  child: _currentChild,
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
 }
 
 bool _nowPlayingOpen = false;

@@ -12,6 +12,7 @@ import 'package:waveform/services/scanner_service.dart';
 import 'package:waveform/services/storage_service.dart';
 import 'package:waveform/widgets/album_art.dart';
 import 'package:waveform/widgets/now_playing_view.dart';
+import 'package:waveform/widgets/section_switcher.dart';
 
 Song _song(int id) => Song(
   id: id,
@@ -70,6 +71,43 @@ void main() {
         NowPlayingLayout.stacked,
       );
     });
+  });
+
+  testWidgets('SectionSwitcher keeps both sections at full size mid-slide', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    Widget host(int section) => MaterialApp(
+      home: Scaffold(
+        body: SectionSwitcher(
+          section: section,
+          child: SizedBox.expand(key: ValueKey('section_$section')),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(host(0));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('section_0'))),
+      const Size(400, 700),
+    );
+
+    await tester.pumpWidget(host(1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('section_0'))),
+      const Size(400, 700),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('section_1'))),
+      const Size(400, 700),
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('section_0')), findsNothing);
+    expect(find.byKey(const ValueKey('section_1')), findsOneWidget);
   });
 
   group('NowPlayingView', () {

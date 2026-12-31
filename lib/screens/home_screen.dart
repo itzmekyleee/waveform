@@ -19,6 +19,7 @@ import '../widgets/now_playing_view.dart';
 import '../widgets/queue_actions_sheet.dart';
 import '../widgets/queue_sidebar.dart';
 import '../widgets/queue_list.dart';
+import '../widgets/section_switcher.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
 import 'library/songs_screen.dart';
@@ -129,7 +130,11 @@ class _HomeScreenState extends State<HomeScreen>
     _queueSidebarController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
-    );
+    )..addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && mounted) {
+        setState(() {});
+      }
+    });
     _queueSidebarAnimation = CurvedAnimation(
       parent: _queueSidebarController,
       curve: Curves.easeOutCubic,
@@ -318,6 +323,9 @@ class _HomeScreenState extends State<HomeScreen>
     });
     if (showQueueSidebar) {
       _queueSidebarController.forward();
+    } else {
+      _queueSidebarController.stop();
+      _queueSidebarController.value = 0;
     }
   }
 
@@ -329,6 +337,18 @@ class _HomeScreenState extends State<HomeScreen>
       _wideShowLyrics = false;
       _nowPlayingActive = false;
     });
+  }
+
+  void _toggleQueueSidebar() {
+    final storage = context.read<StorageService>();
+    final show = !storage.showQueueSidebar;
+    storage.setShowQueueSidebar(show);
+    if (show) {
+      _queueSidebarController.forward();
+    } else {
+      _queueSidebarController.reverse();
+    }
+    setState(() {});
   }
 
   /// Keeps the carousel in step with song changes that did not come from a
@@ -627,21 +647,6 @@ class _HomeScreenState extends State<HomeScreen>
     return contentWidth - queue;
   }
 
-  /// The queue panel's width is reserved up front so opening it does not
-  /// re-lay-out the player on every animation frame. The content slides by
-  /// the same distance to keep the motion coherent with the panel.
-  Widget _buildQueueAwareContent(Widget child, double queueWidth) {
-    if (queueWidth <= 0) return child;
-    return AnimatedBuilder(
-      animation: _queueSidebarAnimation,
-      builder: (context, inner) => Transform.translate(
-        offset: Offset((1 - _queueSidebarAnimation.value) * queueWidth, 0),
-        child: inner,
-      ),
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -753,7 +758,9 @@ class _HomeScreenState extends State<HomeScreen>
         final hideNav =
             twoPane || (showNowPlaying && storage.hideSidebarOnNowPlaying);
         final queueVisible =
-            showNowPlaying && storage.showQueueSidebar && !twoPane;
+            showNowPlaying &&
+            !twoPane &&
+            (storage.showQueueSidebar || _queueSidebarController.value > 0);
         final queueWidth = _queueSidebarWidthFor(width);
 
         // The library stays mounted underneath the player. Dragging the
@@ -780,10 +787,7 @@ class _HomeScreenState extends State<HomeScreen>
           playerContent = _buildNowPlayingLandscapeLayout(theme, width);
           contentKey = 'now_playing_landscape';
         } else if (showNowPlaying) {
-          playerContent = _buildQueueAwareContent(
-            _buildNowPlayingWideLayout(theme),
-            queueVisible ? queueWidth : 0.0,
-          );
+          playerContent = _buildNowPlayingWideLayout(theme);
           contentKey = 'now_playing';
         } else {
           playerContent = const SizedBox.shrink();
@@ -848,19 +852,24 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
             if (queueVisible)
-              SizedBox(
-                width: queueWidth,
-                child: AnimatedBuilder(
-                  animation: _queueSidebarAnimation,
-                  builder: (context, child) {
-                    final t = _queueSidebarAnimation.value;
-                    return Transform.translate(
-                      offset: Offset((1 - t) * queueWidth, 0),
-                      child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),
-                    );
-                  },
-                  child: QueueSidebar(width: queueWidth),
-                ),
+              AnimatedBuilder(
+                animation: _queueSidebarAnimation,
+                builder: (context, child) {
+                  final t = _queueSidebarAnimation.value.clamp(0.0, 1.0);
+                  if (t <= 0.001) return const SizedBox.shrink();
+                  return SizedBox(
+                    width: queueWidth * t,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.centerLeft,
+                        minWidth: queueWidth,
+                        maxWidth: queueWidth,
+                        child: Opacity(opacity: t, child: child),
+                      ),
+                    ),
+                  );
+                },
+                child: QueueSidebar(width: queueWidth),
               ),
           ],
         );
@@ -953,11 +962,33 @@ class _HomeScreenState extends State<HomeScreen>
                     constraints: const BoxConstraints(
                       maxWidth: AppConstants.nowPlayingMaxWidth,
                     ),
-                    child: Column(
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        if (!_wideShowLyrics) _buildWideDismissChevron(),
-                        Expanded(
-                          child: _buildWidePlayerPane(theme, player, displayed),
+                        Positioned.fill(
+                          child: SectionSwitcher(
+                            section: _wideShowLyrics ? 1 : 0,
+                            child: _wideShowLyrics
+                                ? _buildWideLyricsPane(displayed)
+                                : _buildWidePlayerPane(theme, player, displayed),
+                          ),
+                        ),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            ignoring: _wideShowLyrics,
+                            child: ExcludeSemantics(
+                              excluding: _wideShowLyrics,
+                              child: AnimatedOpacity(
+                                opacity: _wideShowLyrics ? 0 : 1,
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                child: _buildWideDismissChevron(),
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1002,39 +1033,61 @@ class _HomeScreenState extends State<HomeScreen>
                   constraints: const BoxConstraints(
                     maxWidth: AppConstants.contentMaxWidth,
                   ),
-                  child: Column(
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      if (!_wideShowLyrics)
-                        _buildWideDismissChevron(centered: false),
-                      Expanded(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onVerticalDragStart: _wideShowLyrics
-                                    ? null
-                                    : _onWideVertDragStart,
-                                onVerticalDragUpdate: _wideShowLyrics
-                                    ? null
-                                    : _onWideVertDragUpdate,
-                                onVerticalDragEnd: _wideShowLyrics
-                                    ? null
-                                    : _onWideVertDragEnd,
-                                child: _buildWidePlayerPane(
-                                  theme,
-                                  player,
-                                  displayed,
-                                ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onVerticalDragStart: _wideShowLyrics
+                                  ? null
+                                  : _onWideVertDragStart,
+                              onVerticalDragUpdate: _wideShowLyrics
+                                  ? null
+                                  : _onWideVertDragUpdate,
+                              onVerticalDragEnd: _wideShowLyrics
+                                  ? null
+                                  : _onWideVertDragEnd,
+                              child: SectionSwitcher(
+                                section: _wideShowLyrics ? 1 : 0,
+                                child: _wideShowLyrics
+                                    ? _buildWideLyricsPane(displayed)
+                                    : _buildWidePlayerPane(
+                                        theme,
+                                        player,
+                                        displayed,
+                                      ),
                               ),
                             ),
-                            const SizedBox(width: 16),
-                            SizedBox(
-                              width: queueWidth,
+                          ),
+                          const SizedBox(width: 16),
+                          SizedBox(
+                            width: queueWidth,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 40),
                               child: _buildUpNextPane(theme, player),
                             ),
-                          ],
+                          ),
+                        ],
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          ignoring: _wideShowLyrics,
+                          child: ExcludeSemantics(
+                            excluding: _wideShowLyrics,
+                            child: AnimatedOpacity(
+                              opacity: _wideShowLyrics ? 0 : 1,
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              child: _buildWideDismissChevron(centered: false),
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -1135,6 +1188,16 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _buildWideLyricsPane(Song displayed) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+      child: LyricsView(
+        song: displayed,
+        onBack: () => setState(() => _wideShowLyrics = false),
+      ),
+    );
+  }
+
   /// Shared player composition: swipe-to-change-song, artwork, metadata and
   /// transport. Used by both the portrait wide pane and the landscape split.
   Widget _buildWidePlayerPane(
@@ -1142,47 +1205,40 @@ class _HomeScreenState extends State<HomeScreen>
     PlayerProvider player,
     Song displayed,
   ) {
-    if (_wideShowLyrics) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-        child: LyricsView(
-          song: displayed,
-          onBack: () => setState(() => _wideShowLyrics = false),
-        ),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, pane) {
-        _widePaneWidth = pane.maxWidth;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) => _onWideDragStart(player),
-          onHorizontalDragUpdate: (d) =>
-              _onWideDragUpdate(d, player, _widePaneWidth),
-          onHorizontalDragEnd: (d) => _onWideDragEnd(d, player, _widePaneWidth),
-          child: NowPlayingView(
-            player: player,
-            song: displayed,
-            carousel: _wideCarousel,
-            adjacentSong: _wideAdjacentSong.value,
-            dragOffset: _wideEffectiveOffset,
-            dragDirection: _wideDragDirection.value,
-            active: true,
-            isPlaying: player.isPlaying,
-            onPrev: () => _wideCommit(player, -1, _widePaneWidth),
-            onNext: () => _wideCommit(player, 1, _widePaneWidth),
-            onToggleQueue: () {
-              final storage = context.read<StorageService>();
-              storage.setShowQueueSidebar(!storage.showQueueSidebar);
-            },
-            onShowLyrics: () => setState(() {
-              _wideShowLyrics = true;
-            }),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          ),
-        );
-      },
+    return Padding(
+      // The dismiss chevron floats above the pane so toggling lyrics never
+      // changes the player's height mid-transition.
+      padding: const EdgeInsets.only(top: 40),
+      child: LayoutBuilder(
+        builder: (context, pane) {
+          _widePaneWidth = pane.maxWidth;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (_) => _onWideDragStart(player),
+            onHorizontalDragUpdate: (d) =>
+                _onWideDragUpdate(d, player, _widePaneWidth),
+            onHorizontalDragEnd: (d) =>
+                _onWideDragEnd(d, player, _widePaneWidth),
+            child: NowPlayingView(
+              player: player,
+              song: displayed,
+              carousel: _wideCarousel,
+              adjacentSong: _wideAdjacentSong.value,
+              dragOffset: _wideEffectiveOffset,
+              dragDirection: _wideDragDirection.value,
+              active: true,
+              isPlaying: player.isPlaying,
+              onPrev: () => _wideCommit(player, -1, _widePaneWidth),
+              onNext: () => _wideCommit(player, 1, _widePaneWidth),
+              onToggleQueue: _toggleQueueSidebar,
+              onShowLyrics: () => setState(() {
+                _wideShowLyrics = true;
+              }),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            ),
+          );
+        },
+      ),
     );
   }
 
