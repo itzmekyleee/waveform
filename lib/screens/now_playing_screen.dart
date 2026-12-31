@@ -382,6 +382,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
       selector: (_, p) => _NowPlayingIdentity(
         song: p.currentSong,
         isPlaying: p.isPlaying,
+        isShuffle: p.isShuffle,
+        isMuted: p.isMuted,
+        repeatMode: p.repeatMode,
+        hasSleepTimer: p.sleepTimerSecondsRemaining != null,
         currentIndex: p.currentIndex,
         queueHash: Object.hashAllUnordered(p.queue.map((s) => s.id)),
       ),
@@ -792,12 +796,20 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 class _NowPlayingIdentity {
   final Song? song;
   final bool isPlaying;
+  final bool isShuffle;
+  final bool isMuted;
+  final AudioRepeatMode repeatMode;
+  final bool hasSleepTimer;
   final int currentIndex;
   final int queueHash;
 
   const _NowPlayingIdentity({
     required this.song,
     required this.isPlaying,
+    required this.isShuffle,
+    required this.isMuted,
+    required this.repeatMode,
+    required this.hasSleepTimer,
     required this.currentIndex,
     required this.queueHash,
   });
@@ -807,11 +819,24 @@ class _NowPlayingIdentity {
       other is _NowPlayingIdentity &&
       other.song?.id == song?.id &&
       other.isPlaying == isPlaying &&
+      other.isShuffle == isShuffle &&
+      other.isMuted == isMuted &&
+      other.repeatMode == repeatMode &&
+      other.hasSleepTimer == hasSleepTimer &&
       other.currentIndex == currentIndex &&
       other.queueHash == queueHash;
 
   @override
-  int get hashCode => Object.hash(song?.id, isPlaying, currentIndex, queueHash);
+  int get hashCode => Object.hash(
+    song?.id,
+    isPlaying,
+    isShuffle,
+    isMuted,
+    repeatMode,
+    hasSleepTimer,
+    currentIndex,
+    queueHash,
+  );
 }
 
 bool _nowPlayingOpen = false;
