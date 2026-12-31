@@ -114,6 +114,9 @@ class _QueueTileState extends State<_QueueTile> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final accent =
+        Color.lerp(theme.colorScheme.primary, Colors.white, 0.28) ??
+        theme.colorScheme.primary;
     final artSize = widget.artSize;
     final radius = artSize * 0.2;
     final titleSize = artSize * 0.325;
@@ -131,8 +134,8 @@ class _QueueTileState extends State<_QueueTile> {
                 fontSize: titleSize,
                 fontWeight: FontWeight.w600,
                 color: widget.isCurrent
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                    ? accent
+                    : Colors.white.withValues(alpha: 0.55),
               ),
             ),
           ),
@@ -193,9 +196,9 @@ class _QueueTileState extends State<_QueueTile> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             color: widget.isCurrent
-                ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                ? accent.withValues(alpha: 0.16)
                 : _hovered
-                ? theme.colorScheme.onSurface.withValues(alpha: 0.05)
+                ? Colors.white.withValues(alpha: 0.07)
                 : null,
           ),
           child: Row(
@@ -217,8 +220,8 @@ class _QueueTileState extends State<_QueueTile> {
                             ? FontWeight.w600
                             : FontWeight.w500,
                         color: widget.isCurrent
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurface,
+                            ? accent
+                            : Colors.white.withValues(alpha: 0.92),
                       ),
                     ),
                     Text(
@@ -227,7 +230,7 @@ class _QueueTileState extends State<_QueueTile> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: artistSize,
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: Colors.white.withValues(alpha: 0.55),
                       ),
                     ),
                   ],
@@ -243,9 +246,7 @@ class _QueueTileState extends State<_QueueTile> {
                       padding: const EdgeInsets.only(left: 6),
                       child: Icon(
                         PhosphorIconsBold.dotsSixVertical,
-                        color: theme.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.5,
-                        ),
+                        color: Colors.white.withValues(alpha: 0.42),
                         size: artSize * 0.45,
                       ),
                     ),

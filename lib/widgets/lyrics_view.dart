@@ -13,6 +13,7 @@ import '../services/lyrics_service.dart';
 import '../services/storage_service.dart';
 import '../utils/constants.dart';
 import 'app_toast.dart';
+import 'glass_surface.dart';
 import 'lyrics_controls.dart';
 import 'lyrics_search_sheet.dart';
 
@@ -400,12 +401,18 @@ class _LyricsViewState extends State<LyricsView> {
   Widget build(BuildContext context) {
     return Padding(
       padding: widget.padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(context),
-          Expanded(child: _buildBody(context, _document, _active)),
-        ],
+      child: GlassPanel(
+        borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(context),
+              Expanded(child: _buildBody(context, _document, _active)),
+            ],
+          ),
+        ),
       ),
     );
   }

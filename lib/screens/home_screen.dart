@@ -12,6 +12,7 @@ import '../services/permission_service.dart';
 import '../main.dart' show audioServiceInitError;
 import '../models/song_model.dart';
 import '../theme/tokens.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/lyrics_view.dart';
 import '../widgets/player_bar.dart';
 import '../widgets/song_actions_sheet.dart';
@@ -954,8 +955,7 @@ class _HomeScreenState extends State<HomeScreen>
           onVerticalDragEnd: _wideShowLyrics ? null : _onWideVertDragEnd,
           child: Stack(
             children: [
-              Positioned.fill(child: _buildNowPlayingBackdrop(theme, song)),
-              const Positioned.fill(child: _NowPlayingScrim()),
+              Positioned.fill(child: _buildNowPlayingBackdrop(song)),
               SafeArea(
                 child: Center(
                   child: ConstrainedBox(
@@ -1025,8 +1025,7 @@ class _HomeScreenState extends State<HomeScreen>
       child: SizedBox.expand(
         child: Stack(
           children: [
-            Positioned.fill(child: _buildNowPlayingBackdrop(theme, song)),
-            const Positioned.fill(child: _NowPlayingScrim()),
+            Positioned.fill(child: _buildNowPlayingBackdrop(song)),
             SafeArea(
               child: Center(
                 child: ConstrainedBox(
@@ -1102,88 +1101,70 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildUpNextPane(ThemeData theme, PlayerProvider player) {
-    final isDark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(20);
+    final accent =
+        Color.lerp(theme.colorScheme.primary, Colors.white, 0.28) ??
+        theme.colorScheme.primary;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.04),
-        borderRadius: radius,
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.06),
-          width: 0.5,
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
-              child: Row(
-                children: [
-                  Icon(
-                    PhosphorIconsBold.queue,
-                    size: 16,
-                    color: theme.colorScheme.primary,
+    return GlassPanel(
+      borderRadius: BorderRadius.circular(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 14, 10),
+            child: Row(
+              children: [
+                Icon(PhosphorIconsBold.queue, size: 16, color: accent),
+                const SizedBox(width: 8),
+                Text(
+                  'Up Next',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Up Next',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                ),
+                const Spacer(),
+                Text(
+                  '${player.queue.length}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.5),
+                  ),
+                ),
+                if (player.queue.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: () => showQueueActionsSheet(context),
+                    tooltip: 'Queue actions',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 30,
+                      minHeight: 30,
+                      maxWidth: 30,
+                      maxHeight: 30,
+                    ),
+                    icon: Icon(
+                      Icons.more_horiz_rounded,
+                      size: 19,
+                      color: Colors.white.withValues(alpha: 0.72),
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    '${player.queue.length}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (player.queue.isNotEmpty) ...[
-                    const SizedBox(width: 4),
-                    IconButton(
-                      onPressed: () => showQueueActionsSheet(context),
-                      tooltip: 'Queue actions',
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 30,
-                        minHeight: 30,
-                        maxWidth: 30,
-                        maxHeight: 30,
-                      ),
-                      icon: Icon(
-                        Icons.more_horiz_rounded,
-                        size: 19,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
-            Divider(
-              height: 1,
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06),
+          ),
+          Divider(
+            height: 1,
+            color: Colors.white.withValues(alpha: 0.09),
+          ),
+          Expanded(
+            child: QueueList(
+              artSize: 40,
+              dismissible: true,
+              reorderable: true,
             ),
-            Expanded(
-              child: QueueList(
-                artSize: 40,
-                dismissible: true,
-                reorderable: true,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1242,29 +1223,14 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildNowPlayingBackdrop(ThemeData theme, Song song) {
+  Widget _buildNowPlayingBackdrop(Song song) {
     final colorProv = context.watch<ColorProvider>();
     final base =
         colorProv.dominantColor ?? AppHelpers.generateArtColor('$song-$song');
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Container(color: base),
-        BlurredArtBackground(song: song),
-        Container(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(0, -0.3),
-              radius: 1.2,
-              colors: [
-                base.withValues(alpha: 0.5),
-                theme.colorScheme.surface.withValues(alpha: 0.7),
-              ],
-            ),
-          ),
-        ),
-      ],
+    return GlassBackdrop(
+      baseColor: base,
+      artwork: BlurredArtBackground(song: song),
     );
   }
 
@@ -2113,23 +2079,6 @@ class _MobileBottomNav extends StatelessWidget {
               },
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-class _NowPlayingScrim extends StatelessWidget {
-  const _NowPlayingScrim();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.3)],
         ),
       ),
     );

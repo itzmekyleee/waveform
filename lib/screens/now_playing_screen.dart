@@ -11,6 +11,7 @@ import '../providers/player_provider.dart';
 import '../services/audio_handler.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/lyrics_view.dart';
 import '../widgets/now_playing_view.dart';
 import '../widgets/queue_actions_sheet.dart';
@@ -376,8 +377,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Selector<PlayerProvider, _NowPlayingIdentity>(
       selector: (_, p) => _NowPlayingIdentity(
         song: p.currentSong,
@@ -425,9 +424,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                     AnimatedBuilder(
                       animation: _carousel.listenable,
                       builder: (context, _) =>
-                          _buildBackground(theme, player, song),
+                          _buildBackground(song),
                     ),
-                    Positioned.fill(child: _buildScrim(theme)),
                     SafeArea(
                       child: LayoutBuilder(
                         builder: (context, constraints) {
@@ -586,7 +584,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 
   bool _hasArt(Song song) => song.albumId != null || song.filePath.isNotEmpty;
 
-  Widget _buildBackground(ThemeData theme, PlayerProvider player, Song song) {
+  Widget _buildBackground(Song song) {
     final colorProv = context.watch<ColorProvider>();
     final displayed = _displayedSong ?? song;
     final bgColor =
@@ -603,44 +601,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     final blended = Color.lerp(bgColor, targetColor, progress) ?? bgColor;
 
     return Positioned.fill(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Container(color: blended),
-          if (_hasArt(displayed))
-            Opacity(
-              opacity: (1 - progress).clamp(0.0, 1.0),
-              child: BlurredArtBackground(song: displayed),
-            ),
-          if (adjacent != null && _hasArt(adjacent))
-            Opacity(
-              opacity: progress.clamp(0.0, 1.0),
-              child: BlurredArtBackground(song: adjacent),
-            ),
-          Container(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, -0.3),
-                radius: 1.2,
-                colors: [
-                  blended.withValues(alpha: 0.5),
-                  theme.colorScheme.surface.withValues(alpha: 0.7),
-                ],
+      child: GlassBackdrop(
+        baseColor: blended,
+        artwork: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_hasArt(displayed))
+              Opacity(
+                opacity: (1 - progress).clamp(0.0, 1.0),
+                child: BlurredArtBackground(song: displayed),
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildScrim(ThemeData theme) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.3)],
+            if (adjacent != null && _hasArt(adjacent))
+              Opacity(
+                opacity: progress.clamp(0.0, 1.0),
+                child: BlurredArtBackground(song: adjacent),
+              ),
+          ],
         ),
       ),
     );
@@ -650,38 +626,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     final queue = player.queue;
     final theme = Theme.of(context);
 
-    if (queue.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              PhosphorIconsBold.musicNotes,
-              size: 48,
-              color: Colors.white.withValues(alpha: 0.2),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Queue is empty',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.5),
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Add songs to see them here',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.3),
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide =
@@ -690,102 +634,141 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 
         return Padding(
           padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
+          child: GlassPanel(
+            borderRadius: BorderRadius.circular(24),
+            child: queue.isEmpty
+                ? Center(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
+                        Icon(
+                          PhosphorIconsBold.musicNotes,
+                          size: 48,
+                          color: Colors.white.withValues(alpha: 0.26),
+                        ),
+                        const SizedBox(height: 12),
                         Text(
-                          'Up Next',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
+                          'Queue is empty',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 4),
                         Text(
-                          '${queue.length} song${queue.length == 1 ? '' : 's'}',
+                          'Add songs to see them here',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.4),
-                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.38),
+                            fontSize: 13,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  GestureDetector(
-                    onTap: () => showQueueActionsSheet(context),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.more_horiz_rounded,
-                        size: 18,
-                        color: Colors.white.withValues(alpha: 0.7),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () => setState(() => _showQueue = false),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            PhosphorIconsBold.caretLeft,
-                            size: 14,
-                            color: Colors.white.withValues(alpha: 0.7),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Now Playing',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.7),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 14, 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Up Next',
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${queue.length} song${queue.length == 1 ? '' : 's'}',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.48,
+                                      ),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                            GestureDetector(
+                              onTap: () => showQueueActionsSheet(context),
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                    width: 0.5,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.more_horiz_rounded,
+                                  size: 18,
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () => setState(() => _showQueue = false),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                    width: 0.5,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      PhosphorIconsBold.caretLeft,
+                                      size: 14,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.78,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Now Playing',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.78,
+                                        ),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                      Divider(
+                        height: 1,
+                        color: Colors.white.withValues(alpha: 0.09),
+                      ),
+                      const Expanded(child: QueueList()),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: const QueueList(),
-                  ),
-                ),
-              ),
-            ],
           ),
         );
       },

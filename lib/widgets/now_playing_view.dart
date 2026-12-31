@@ -1,7 +1,4 @@
-import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
@@ -11,7 +8,6 @@ import '../models/song_model.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../services/audio_handler.dart';
-import '../services/scanner_service.dart';
 import '../utils/constants.dart';
 import 'album_art.dart';
 import 'app_toast.dart';
@@ -830,141 +826,6 @@ Widget _buildTimerOption(
       ),
     ),
   );
-}
-
-/// Art-derived backdrop. Cached by song id so swiping does not re-decode.
-class BlurredArtBackground extends StatefulWidget {
-  final Song song;
-  const BlurredArtBackground({super.key, required this.song});
-
-  @override
-  State<BlurredArtBackground> createState() => _BlurredArtBackgroundState();
-}
-
-class _BlurredArtBackgroundState extends State<BlurredArtBackground> {
-  static const int _maxCacheEntries = 16;
-  static final double _blurSigma = 40;
-
-  static final Map<int, ui.Image> _blurCache = {};
-
-  Future<ui.Image?>? _blurFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadBlur();
-  }
-
-  @override
-  void didUpdateWidget(BlurredArtBackground oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.song.id != widget.song.id) {
-      _loadBlur();
-    }
-  }
-
-  void _loadBlur() {
-    final cached = _blurCache[widget.song.id];
-    if (cached != null) {
-      _blurFuture = Future.value(cached);
-      return;
-    }
-    _blurFuture = _renderBlur();
-  }
-
-  Future<ui.Image?> _renderBlur() async {
-    final scanner = context.read<ScannerService>();
-    final bytes = await _resolveArt(scanner);
-    if (bytes == null || bytes.isEmpty) return null;
-
-    final image = await _decode(bytes);
-    if (image == null) return null;
-
-    try {
-      const width = 432;
-      if (image.width <= 0) {
-        image.dispose();
-        return null;
-      }
-      final height = ((image.height * width) / image.width).round().clamp(
-        1,
-        432 * 4,
-      );
-
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      final paint = Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: _blurSigma,
-          sigmaY: _blurSigma,
-        )
-        ..filterQuality = FilterQuality.low;
-      canvas.drawImageRect(
-        image,
-        ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-        paint,
-      );
-      final picture = recorder.endRecording();
-      final blurred = await picture.toImage(width, height);
-      picture.dispose();
-      image.dispose();
-
-      if (_blurCache.length >= _maxCacheEntries) {
-        _blurCache.remove(_blurCache.keys.first)?.dispose();
-      }
-      _blurCache[widget.song.id] = blurred;
-      return blurred;
-    } catch (_) {
-      image.dispose();
-      return null;
-    }
-  }
-
-  Future<ui.Image?> _decode(Uint8List bytes) {
-    final completer = Completer<ui.Image?>();
-    var errored = false;
-    try {
-      ui.decodeImageFromList(bytes, (image) {
-        if (!errored && !completer.isCompleted) completer.complete(image);
-      });
-    } catch (_) {
-      errored = true;
-      if (!completer.isCompleted) completer.complete(null);
-    }
-    return completer.future;
-  }
-
-  Future<Uint8List?> _resolveArt(ScannerService scanner) async {
-    final song = widget.song;
-    final albumId = song.albumId;
-    if (albumId != null && albumId > 0) {
-      final art = await scanner.getAlbumArt(albumId, size: 1024);
-      if (art != null && art.isNotEmpty) return art;
-    }
-    if (song.filePath.isNotEmpty) {
-      final art = await scanner.getSongArtwork(
-        song.filePath,
-        contentUri: song.contentUri,
-      );
-      if (art != null && art.isNotEmpty) return art;
-    }
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<ui.Image?>(
-      future: _blurFuture,
-      builder: (context, snapshot) {
-        final img = snapshot.data;
-        if (img == null) return const SizedBox.shrink();
-        return RepaintBoundary(
-          child: RawImage(image: img, fit: BoxFit.cover),
-        );
-      },
-    );
-  }
 }
 
 class _AnimatedNavButton extends StatefulWidget {
