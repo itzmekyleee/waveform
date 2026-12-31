@@ -347,8 +347,14 @@ class PlayerProvider extends ChangeNotifier {
   Future<void> setShuffle(bool enabled) async {
     if (_isShuffle == enabled) return;
     _isShuffle = enabled;
-    await _audioHandler.setShuffleModeEnabled(enabled);
+    // Reflect the toggle immediately; reordering/reloading the audio source can
+    // take a moment and must not leave the shuffle control showing old state.
     notifyListeners();
+    try {
+      await _audioHandler.setShuffleModeEnabled(enabled);
+    } catch (e) {
+      debugPrint('Failed to update shuffle mode: $e');
+    }
   }
 
   Future<void> toggleShuffle() async {
@@ -356,21 +362,28 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> cycleRepeat() async {
+    final AudioServiceRepeatMode serviceMode;
     switch (_repeatMode) {
       case AudioRepeatMode.off:
         _repeatMode = AudioRepeatMode.one;
-        await _audioHandler.setRepeatMode(AudioServiceRepeatMode.one);
+        serviceMode = AudioServiceRepeatMode.one;
         break;
       case AudioRepeatMode.one:
         _repeatMode = AudioRepeatMode.all;
-        await _audioHandler.setRepeatMode(AudioServiceRepeatMode.all);
+        serviceMode = AudioServiceRepeatMode.all;
         break;
       case AudioRepeatMode.all:
         _repeatMode = AudioRepeatMode.off;
-        await _audioHandler.setRepeatMode(AudioServiceRepeatMode.none);
+        serviceMode = AudioServiceRepeatMode.none;
         break;
     }
+    // Update the repeat icon before waiting on the platform loop-mode call.
     notifyListeners();
+    try {
+      await _audioHandler.setRepeatMode(serviceMode);
+    } catch (e) {
+      debugPrint('Failed to update repeat mode: $e');
+    }
   }
 
   double get _outputVolume {
@@ -386,8 +399,9 @@ class PlayerProvider extends ChangeNotifier {
     _volume = value.clamp(0.0, 1.0);
     _isMuted = _volume <= 0.0;
     _applyOutputVolume();
-    await _storage.setVolume(_volume);
+    // Notify before persisting so mute/volume controls react on this frame.
     notifyListeners();
+    await _storage.setVolume(_volume);
   }
 
   Future<void> toggleMute() async {
@@ -663,6 +677,7 @@ class PlayerProvider extends ChangeNotifier {
         timer.cancel();
         _sleepTimer = null;
         _sleepTimerSecondsRemaining = null;
+        notifyListeners();
         unawaited(_finishSleepTimer());
       }
     });
