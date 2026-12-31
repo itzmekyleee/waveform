@@ -26,6 +26,7 @@ class GlassBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final top = Color.lerp(baseColor, const Color(0xFF070810), 0.2)!;
     final deep = Color.lerp(baseColor, const Color(0xFF05060B), 0.66)!;
     final glow = Color.lerp(baseColor, Colors.white, 0.12)!;
 
@@ -38,11 +39,7 @@ class GlassBackdrop extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [
-                  baseColor.withValues(alpha: 0.7),
-                  deep,
-                  const Color(0xFF05060A),
-                ],
+                colors: [top, deep, const Color(0xFF05060A)],
                 stops: const [0.0, 0.58, 1.0],
               ),
             ),

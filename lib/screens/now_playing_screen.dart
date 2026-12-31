@@ -405,7 +405,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             statusBarBrightness: Brightness.dark,
           ),
           child: Scaffold(
-            backgroundColor: Colors.transparent,
+            backgroundColor: Colors.black,
             body: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onVerticalDragStart: (_) {
@@ -863,7 +863,7 @@ void openNowPlaying(BuildContext context) {
   Navigator.of(context)
       .push(
         PageRouteBuilder(
-          opaque: false,
+          opaque: true,
           transitionDuration: const Duration(milliseconds: 350),
           reverseTransitionDuration: const Duration(milliseconds: 300),
           pageBuilder: (_, _, _) => const NowPlayingScreen(),
