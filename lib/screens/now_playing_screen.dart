@@ -868,23 +868,18 @@ void openNowPlaying(BuildContext context) {
           reverseTransitionDuration: const Duration(milliseconds: 300),
           pageBuilder: (_, _, _) => const NowPlayingScreen(),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            if (AppHelpers.reduceMotion) return child;
             final curved = CurvedAnimation(
               parent: animation,
               curve: Curves.easeOutCubic,
               reverseCurve: Curves.easeInCubic,
             );
-            return FadeTransition(
-              opacity: curved,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.12),
-                  end: Offset.zero,
-                ).animate(curved),
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
-                  child: child,
-                ),
-              ),
+            return SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 1),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
             );
           },
         ),
