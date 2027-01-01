@@ -22,6 +22,8 @@ import '../widgets/queue_sidebar.dart';
 import '../widgets/queue_list.dart';
 import '../widgets/section_switcher.dart';
 import '../widgets/desktop_shell.dart';
+import '../widgets/desktop_dock.dart';
+import '../widgets/desktop_player_bar.dart';
 import '../utils/adaptive_layout.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
@@ -58,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _nowPlayingActive = false;
   bool _wideShowLyrics = false;
+  DesktopDockSection _desktopDockMode = DesktopDockSection.upNext;
   late final AnimationController _queueSidebarController;
   late final Animation<double> _queueSidebarAnimation;
 
@@ -241,6 +244,13 @@ class _HomeScreenState extends State<HomeScreen>
       _openGlobalSearch();
       return;
     }
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        _desktopShellActive &&
+        _nowPlayingActive) {
+      _wideVertOffset.value = 0;
+      closeNowPlayingWide();
+      return;
+    }
     final player = context.read<PlayerProvider>();
     if (event.logicalKey == LogicalKeyboardKey.space) {
       player.togglePlayPause();
@@ -258,6 +268,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _openGlobalSearch() {
+    if (_desktopShellActive && _nowPlayingActive) {
+      _wideVertOffset.value = 0;
+      closeNowPlayingWide();
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     final route = PageRouteBuilder<void>(
       transitionDuration: AppDuration.page,
@@ -331,6 +345,7 @@ class _HomeScreenState extends State<HomeScreen>
     _wideDisplayedSong = context.read<PlayerProvider>().currentSong;
     setState(() {
       _wideShowLyrics = false;
+      _desktopDockMode = DesktopDockSection.upNext;
       _nowPlayingActive = true;
     });
     if (showQueueSidebar) {
@@ -347,6 +362,7 @@ class _HomeScreenState extends State<HomeScreen>
     _resetWideCarousel();
     setState(() {
       _wideShowLyrics = false;
+      _desktopDockMode = DesktopDockSection.upNext;
       _nowPlayingActive = false;
     });
   }
@@ -363,7 +379,47 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {});
   }
 
+  void _setDesktopDockVisible(bool show) {
+    final storage = context.read<StorageService>();
+    if (storage.showQueueSidebar == show) return;
+    storage.setShowQueueSidebar(show);
+    setState(() {
+      if (!show) _desktopDockMode = DesktopDockSection.upNext;
+    });
+  }
+
+  void _toggleDesktopDock() {
+    final storage = context.read<StorageService>();
+    _setDesktopDockVisible(!storage.showQueueSidebar);
+  }
+
+  void _hideDesktopDock() {
+    _setDesktopDockVisible(false);
+  }
+
+  void _showDesktopDock(DesktopDockSection section) {
+    final storage = context.read<StorageService>();
+    if (!storage.showQueueSidebar) {
+      storage.setShowQueueSidebar(true);
+    }
+    setState(() => _desktopDockMode = section);
+  }
+
+  void _handleDesktopUpNextAction() {
+    final storage = context.read<StorageService>();
+    if (storage.showQueueSidebar &&
+        _desktopDockMode == DesktopDockSection.upNext) {
+      _setDesktopDockVisible(false);
+    } else {
+      _showDesktopDock(DesktopDockSection.upNext);
+    }
+  }
+
   void _handleDesktopNavSelected(int index) {
+    if (_nowPlayingActive) {
+      _wideVertOffset.value = 0;
+      closeNowPlayingWide();
+    }
     final navigator = _contentNavigatorKey.currentState;
     if (navigator != null && navigator.canPop()) {
       navigator.popUntil((route) => route.isFirst);
@@ -720,6 +776,19 @@ class _HomeScreenState extends State<HomeScreen>
                     _nowPlayingActive &&
                     context.read<PlayerProvider>().currentSong != null;
 
+                if (shellMode == AppShellMode.desktop) {
+                  _desktopShellActive = true;
+                  setWideNowPlayingHost(
+                    WideNowPlayingHost(
+                      paneWidth: width,
+                      onOpen: openNowPlayingWide,
+                      preferInPlace: true,
+                    ),
+                  );
+                  return _buildDesktopShell(theme);
+                }
+                _desktopShellActive = false;
+
                 setWideNowPlayingHost(
                   isLarge
                       ? WideNowPlayingHost(
@@ -729,24 +798,6 @@ class _HomeScreenState extends State<HomeScreen>
                         )
                       : null,
                 );
-
-                if (shellMode == AppShellMode.desktop) {
-                  if (wantsNowPlaying && canHostNowPlaying) {
-                    // Phase 1 keeps the existing in-place player until the
-                    // desktop workspace + dock lands in Phase 2.
-                    _desktopShellActive = false;
-                    return _buildFloatingShell(
-                      theme,
-                      width,
-                      isLandscape: isLandscape,
-                      wantsNowPlaying: wantsNowPlaying,
-                      canHostNowPlaying: canHostNowPlaying,
-                    );
-                  }
-                  _desktopShellActive = true;
-                  return _buildDesktopShell(theme);
-                }
-                _desktopShellActive = false;
 
                 if (isLarge) {
                   return _buildFloatingShell(
@@ -787,24 +838,257 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  double _desktopDockWidthFor(double workspaceWidth) {
+    return (workspaceWidth * 0.32)
+        .clamp(
+          AppConstants.desktopQueueDockMinWidth,
+          AppConstants.desktopQueueDockMaxWidth,
+        )
+        .toDouble();
+  }
+
   Widget _buildDesktopShell(ThemeData theme) {
-    return ListenableBuilder(
-      listenable: _tabController,
-      builder: (context, _) {
-        return DesktopShell(
-          key: const ValueKey('desktop_shell'),
-          navigationRail: DesktopNavigationRail(
-            selectedIndex: _tabController.index,
-            entries: _navEntries,
-            duration: _tabDuration,
-            curve: _tabCurve,
-            onSelected: _handleDesktopNavSelected,
-          ),
-          topBar: _buildDesktopTopBar(theme),
-          content: _buildDesktopContentNavigator(),
-          playerBar: const PlayerBar(),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final workspaceWidth = width - AppConstants.desktopNavRailWidth;
+        final dockWidth = _desktopDockWidthFor(workspaceWidth);
+        final dockPinned =
+            workspaceWidth >= AppConstants.desktopDockMinWorkspaceWidth;
+        final storage = context.read<StorageService>();
+        final player = context.watch<PlayerProvider>();
+        final nowPlayingOpen =
+            _nowPlayingActive && player.currentSong != null;
+        final dockVisible = storage.showQueueSidebar;
+        final dockSection = nowPlayingOpen
+            ? _desktopDockMode
+            : DesktopDockSection.upNext;
+        final dockSong = nowPlayingOpen
+            ? (_wideDisplayedSong ?? player.currentSong)
+            : player.currentSong;
+        final dockContent = dockVisible
+            ? DesktopDock(
+                section: dockSection,
+                width: dockWidth,
+                song: dockSong,
+                slideOver: !dockPinned,
+                onClose: !dockPinned ? _hideDesktopDock : null,
+              )
+            : null;
+
+        final workspace = _buildDesktopWorkspace(
+          theme,
+          nowPlayingOpen: nowPlayingOpen,
+          dockPinned: dockPinned,
+          dockVisible: dockVisible,
+          dockWidth: dockWidth,
+          dockContent: dockContent,
+        );
+
+        return ListenableBuilder(
+          listenable: _tabController,
+          builder: (context, _) {
+            return DesktopShell(
+              key: const ValueKey('desktop_shell'),
+              navigationRail: DesktopNavigationRail(
+                selectedIndex: _tabController.index,
+                entries: _navEntries,
+                duration: _tabDuration,
+                curve: _tabCurve,
+                onSelected: _handleDesktopNavSelected,
+              ),
+              topBar: _buildDesktopTopBar(theme),
+              content: workspace,
+              dock: dockPinned && dockContent != null
+                  ? SizedBox(width: dockWidth, child: dockContent)
+                  : null,
+              playerBar: nowPlayingOpen || player.currentSong == null
+                  ? null
+                  : const DesktopPlayerBar(),
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _buildDesktopWorkspace(
+    ThemeData theme, {
+    required bool nowPlayingOpen,
+    required bool dockPinned,
+    required bool dockVisible,
+    required double dockWidth,
+    required Widget? dockContent,
+  }) {
+    final library = _buildDesktopContentNavigator();
+    final content = Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(ignoring: nowPlayingOpen, child: library),
+        ),
+        AnimatedSwitcher(
+          duration: _nowPlayingSwitchDuration,
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 1),
+              end: Offset.zero,
+            ).animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: nowPlayingOpen
+              ? KeyedSubtree(
+                  key: const ValueKey('desktop_now_playing'),
+                  child: _buildDesktopNowPlaying(theme),
+                )
+              : const SizedBox.shrink(key: ValueKey('desktop_library')),
+        ),
+      ],
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        if (!dockPinned)
+          _buildDesktopSlideOver(
+            visible: dockVisible,
+            width: dockWidth,
+            dockContent: dockContent,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDesktopSlideOver({
+    required bool visible,
+    required double width,
+    required Widget? dockContent,
+  }) {
+    final motion = AppHelpers.reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !visible,
+              child: AnimatedOpacity(
+                opacity: visible ? 1 : 0,
+                duration: motion,
+                curve: Curves.easeOutCubic,
+                child: GestureDetector(
+                  key: const ValueKey('desktop_dock_scrim'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _hideDesktopDock,
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.45),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: width,
+            child: IgnorePointer(
+              ignoring: !visible,
+              child: AnimatedSwitcher(
+                duration: motion,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(1, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+                layoutBuilder: (currentChild, previousChildren) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ...previousChildren,
+                    ?currentChild,
+                  ],
+                ),
+                child: visible && dockContent != null
+                    ? KeyedSubtree(
+                        key: const ValueKey('desktop_dock_open'),
+                        child: dockContent,
+                      )
+                    : const SizedBox.shrink(
+                        key: ValueKey('desktop_dock_closed'),
+                      ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopNowPlaying(ThemeData theme) {
+    final player = context.watch<PlayerProvider>();
+    final song = player.currentSong;
+    if (song == null) return const SizedBox.shrink();
+    final displayed = _wideDisplayedSong ?? song;
+
+    return AnimatedBuilder(
+      animation: _wideVertOffset,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, _wideVertOffset.value),
+        child: child,
+      ),
+      child: SizedBox.expand(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragStart: _onWideVertDragStart,
+          onVerticalDragUpdate: _onWideVertDragUpdate,
+          onVerticalDragEnd: _onWideVertDragEnd,
+          child: Stack(
+            children: [
+              Positioned.fill(child: _buildNowPlayingBackdrop(song)),
+              SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: AppConstants.nowPlayingMaxWidth,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Positioned.fill(
+                          child: _buildWidePlayerPane(
+                            theme,
+                            player,
+                            displayed,
+                            onToggleQueue: _handleDesktopUpNextAction,
+                            onShowLyrics: () => _showDesktopDock(
+                              DesktopDockSection.lyrics,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: _buildWideDismissChevron(centered: false),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -815,17 +1099,77 @@ class _HomeScreenState extends State<HomeScreen>
         final index = _visibleTabIndex;
         final library = context.watch<LibraryProvider>();
         final playlistProvider = context.watch<PlaylistProvider>();
-        final hasControls = index != 3 && index != 5;
+        final song = context.select<PlayerProvider, Song?>(
+          (player) => player.currentSong,
+        );
+        final nowPlaying = _nowPlayingActive && song != null;
+        final hasControls = !nowPlaying && index != 3 && index != 5;
+        final storage = context.read<StorageService>();
         return DesktopTopBar(
-          title: _tabTitle(index),
-          subtitle: _tabSubtitle(index, library, playlistProvider),
-          animationIndex: index,
+          title: nowPlaying ? 'Now Playing' : _tabTitle(index),
+          subtitle: nowPlaying
+              ? '${song.displayTitle} • ${song.displayArtist}'
+              : _tabSubtitle(index, library, playlistProvider),
+          animationIndex: nowPlaying ? 6 : index,
           controls: hasControls
               ? _buildCompactControls(theme, library, bottomPadding: 0)
               : null,
-          actions: [_buildGlobalSearchButton(theme)],
+          actions: [
+            _buildDesktopQueueToggle(
+              theme,
+              dockVisible: storage.showQueueSidebar,
+            ),
+            _buildGlobalSearchButton(theme),
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildDesktopQueueToggle(
+    ThemeData theme, {
+    required bool dockVisible,
+  }) {
+    final isDark = theme.brightness == Brightness.dark;
+    final label = dockVisible ? 'Hide Up Next' : 'Show Up Next';
+
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        toggled: dockVisible,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('desktop_queue_toggle'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: _toggleDesktopDock,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: dockVisible
+                    ? theme.colorScheme.primary.withValues(
+                        alpha: isDark ? 0.2 : 0.12,
+                      )
+                    : (isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : Colors.black.withValues(alpha: 0.04)),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                PhosphorIconsBold.queue,
+                size: 19,
+                color: dockVisible
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1296,8 +1640,10 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildWidePlayerPane(
     ThemeData theme,
     PlayerProvider player,
-    Song displayed,
-  ) {
+    Song displayed, {
+    VoidCallback? onToggleQueue,
+    VoidCallback? onShowLyrics,
+  }) {
     return Padding(
       // The dismiss chevron floats above the pane so toggling lyrics never
       // changes the player's height mid-transition.
@@ -1323,10 +1669,12 @@ class _HomeScreenState extends State<HomeScreen>
               isPlaying: player.isPlaying,
               onPrev: () => _wideCommit(player, -1, _widePaneWidth),
               onNext: () => _wideCommit(player, 1, _widePaneWidth),
-              onToggleQueue: _toggleQueueSidebar,
-              onShowLyrics: () => setState(() {
-                _wideShowLyrics = true;
-              }),
+              onToggleQueue: onToggleQueue ?? _toggleQueueSidebar,
+              onShowLyrics:
+                  onShowLyrics ??
+                  () => setState(() {
+                    _wideShowLyrics = true;
+                  }),
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
             ),
           );

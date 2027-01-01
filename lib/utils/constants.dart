@@ -122,6 +122,9 @@ class AppConstants {
   /// Minimum workspace width needed to keep the queue dock beside content.
   static const double desktopDockMinWorkspaceWidth = 720.0;
 
+  /// Height of the persistent player bar along the bottom of the desktop shell.
+  static const double desktopPlayerBarHeight = 80.0;
+
   /// Compact, elevated navigation pill used on tablets and desktop.
   static const double floatingNavMaxWidth = 430.0;
 

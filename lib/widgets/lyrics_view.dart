@@ -418,76 +418,101 @@ class _LyricsViewState extends State<LyricsView> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 2, 0, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Lyrics',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _subtitle(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.58),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_busy)
-            Padding(
-              padding: const EdgeInsets.only(right: 2),
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.8,
-                  color: Colors.white.withValues(alpha: 0.8),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 310;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(4, 2, 0, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Lyrics',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _subtitle(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.58),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          _LyricsIconButton(
-            icon: Icons.search_rounded,
-            tooltip: 'Search lyrics',
-            onTap: _busy || _loading ? null : _searchLyrics,
+              if (_busy)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.8,
+                      color: Colors.white.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ),
+              if (compact) ...[
+                _LyricsMenuButton(
+                  busy: _busy,
+                  loading: _loading,
+                  onSearch: _searchLyrics,
+                  onImport: _pickLrc,
+                  onControls: _showControls,
+                  onRetry: () => _load(forceOnline: true),
+                ),
+                if (widget.onBack != null)
+                  _LyricsIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: widget.backLabel,
+                    onTap: widget.onBack,
+                  ),
+              ] else ...[
+                _LyricsIconButton(
+                  icon: Icons.search_rounded,
+                  tooltip: 'Search lyrics',
+                  onTap: _busy || _loading ? null : _searchLyrics,
+                ),
+                _LyricsIconButton(
+                  icon: Icons.upload_file_rounded,
+                  tooltip: 'Load .lrc file',
+                  onTap: _busy ? null : _pickLrc,
+                ),
+                _LyricsIconButton(
+                  icon: Icons.tune_rounded,
+                  tooltip: 'Timing & text size',
+                  onTap: _showControls,
+                ),
+                _LyricsIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: 'Retry online',
+                  onTap: _busy ? null : () => _load(forceOnline: true),
+                ),
+                if (widget.onBack != null) ...[
+                  const SizedBox(width: 6),
+                  _LyricsClosePill(
+                    label: widget.backLabel,
+                    onTap: widget.onBack!,
+                  ),
+                ],
+              ],
+            ],
           ),
-          _LyricsIconButton(
-            icon: Icons.upload_file_rounded,
-            tooltip: 'Load .lrc file',
-            onTap: _busy ? null : _pickLrc,
-          ),
-          _LyricsIconButton(
-            icon: Icons.tune_rounded,
-            tooltip: 'Timing & text size',
-            onTap: _showControls,
-          ),
-          _LyricsIconButton(
-            icon: Icons.refresh_rounded,
-            tooltip: 'Retry online',
-            onTap: _busy ? null : () => _load(forceOnline: true),
-          ),
-          if (widget.onBack != null) ...[
-            const SizedBox(width: 6),
-            _LyricsClosePill(label: widget.backLabel, onTap: widget.onBack!),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -854,6 +879,122 @@ class _LyricsErrorState extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+enum _LyricsHeaderAction { search, importLrc, controls, retry }
+
+class _LyricsMenuButton extends StatelessWidget {
+  final bool busy;
+  final bool loading;
+  final VoidCallback onSearch;
+  final VoidCallback onImport;
+  final VoidCallback onControls;
+  final VoidCallback onRetry;
+
+  const _LyricsMenuButton({
+    required this.busy,
+    required this.loading,
+    required this.onSearch,
+    required this.onImport,
+    required this.onControls,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: PopupMenuButton<_LyricsHeaderAction>(
+        tooltip: 'Lyrics options',
+        padding: EdgeInsets.zero,
+        position: PopupMenuPosition.under,
+        color: const Color(0xFF1C1C1E),
+        onSelected: (action) {
+          switch (action) {
+            case _LyricsHeaderAction.search:
+              onSearch();
+            case _LyricsHeaderAction.importLrc:
+              onImport();
+            case _LyricsHeaderAction.controls:
+              onControls();
+            case _LyricsHeaderAction.retry:
+              onRetry();
+          }
+        },
+        itemBuilder: (context) => [
+          PopupMenuItem(
+            value: _LyricsHeaderAction.search,
+            enabled: !(busy || loading),
+            child: const _LyricsMenuItem(
+              icon: Icons.search_rounded,
+              label: 'Search lyrics',
+            ),
+          ),
+          PopupMenuItem(
+            value: _LyricsHeaderAction.importLrc,
+            enabled: !busy,
+            child: const _LyricsMenuItem(
+              icon: Icons.upload_file_rounded,
+              label: 'Load .lrc file',
+            ),
+          ),
+          const PopupMenuItem(
+            value: _LyricsHeaderAction.controls,
+            child: _LyricsMenuItem(
+              icon: Icons.tune_rounded,
+              label: 'Timing & text size',
+            ),
+          ),
+          PopupMenuItem(
+            value: _LyricsHeaderAction.retry,
+            enabled: !busy,
+            child: const _LyricsMenuItem(
+              icon: Icons.refresh_rounded,
+              label: 'Retry online',
+            ),
+          ),
+        ],
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            Icons.more_horiz_rounded,
+            size: 18,
+            color: Colors.white.withValues(alpha: 0.75),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricsMenuItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _LyricsMenuItem({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: Colors.white.withValues(alpha: 0.78)),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: Colors.white.withValues(alpha: 0.9),
+          ),
+        ),
+      ],
     );
   }
 }
