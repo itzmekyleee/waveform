@@ -21,6 +21,8 @@ import '../widgets/queue_actions_sheet.dart';
 import '../widgets/queue_sidebar.dart';
 import '../widgets/queue_list.dart';
 import '../widgets/section_switcher.dart';
+import '../widgets/desktop_shell.dart';
+import '../utils/adaptive_layout.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
 import 'library/songs_screen.dart';
@@ -46,6 +48,9 @@ class _HomeScreenState extends State<HomeScreen>
   late final Listenable _tabListenable;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final GlobalKey<NavigatorState> _contentNavigatorKey =
+      GlobalKey<NavigatorState>();
+  bool _desktopShellActive = false;
 
   static const _tabDuration = Duration(milliseconds: 300);
   static const _tabCurve = Curves.easeOutCubic;
@@ -254,29 +259,35 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _openGlobalSearch() {
     FocusManager.instance.primaryFocus?.unfocus();
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: AppDuration.page,
-        reverseTransitionDuration: AppDuration.page,
-        pageBuilder: (_, _, _) => const GlobalSearchScreen(),
-        transitionsBuilder: (_, animation, _, child) {
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.04),
-                end: Offset.zero,
-              ).animate(curved),
-              child: child,
-            ),
-          );
-        },
-      ),
+    final route = PageRouteBuilder<void>(
+      transitionDuration: AppDuration.page,
+      reverseTransitionDuration: AppDuration.page,
+      pageBuilder: (_, _, _) => const GlobalSearchScreen(),
+      transitionsBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.04),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
+    final nested = _desktopShellActive
+        ? _contentNavigatorKey.currentState
+        : null;
+    if (nested != null) {
+      nested.push(route);
+    } else {
+      Navigator.of(context).push(route);
+    }
   }
 
   Widget _buildGlobalSearchButton(ThemeData theme) {
@@ -350,6 +361,20 @@ class _HomeScreenState extends State<HomeScreen>
       _queueSidebarController.reverse();
     }
     setState(() {});
+  }
+
+  void _handleDesktopNavSelected(int index) {
+    final navigator = _contentNavigatorKey.currentState;
+    if (navigator != null && navigator.canPop()) {
+      navigator.popUntil((route) => route.isFirst);
+    }
+    if (_tabController.index == index) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _tabController.animateTo(
+      index,
+      duration: _tabDuration,
+      curve: _tabCurve,
+    );
   }
 
   /// Keeps the carousel in step with song changes that did not come from a
@@ -674,6 +699,11 @@ class _HomeScreenState extends State<HomeScreen>
                 final isLarge = width >= AppConstants.breakpointTablet;
                 // Tablet landscape gets the two-pane player + Up Next screen.
                 final isLandscape = isLarge && width > height;
+                final shellMode = resolveShellMode(
+                  width: width,
+                  height: height,
+                  isDesktopPlatform: _isDesktop,
+                );
 
                 // Only the floating large-screen shell can host the player in
                 // place. Landscape always hosts: its player and queue share one
@@ -700,6 +730,24 @@ class _HomeScreenState extends State<HomeScreen>
                       : null,
                 );
 
+                if (shellMode == AppShellMode.desktop) {
+                  if (wantsNowPlaying && canHostNowPlaying) {
+                    // Phase 1 keeps the existing in-place player until the
+                    // desktop workspace + dock lands in Phase 2.
+                    _desktopShellActive = false;
+                    return _buildFloatingShell(
+                      theme,
+                      width,
+                      isLandscape: isLandscape,
+                      wantsNowPlaying: wantsNowPlaying,
+                      canHostNowPlaying: canHostNowPlaying,
+                    );
+                  }
+                  _desktopShellActive = true;
+                  return _buildDesktopShell(theme);
+                }
+                _desktopShellActive = false;
+
                 if (isLarge) {
                   return _buildFloatingShell(
                     theme,
@@ -711,6 +759,7 @@ class _HomeScreenState extends State<HomeScreen>
                 }
 
                 return Column(
+                  key: const ValueKey('mobile_shell'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildMobileTopBar(theme),
@@ -734,6 +783,68 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopShell(ThemeData theme) {
+    return ListenableBuilder(
+      listenable: _tabController,
+      builder: (context, _) {
+        return DesktopShell(
+          key: const ValueKey('desktop_shell'),
+          navigationRail: DesktopNavigationRail(
+            selectedIndex: _tabController.index,
+            entries: _navEntries,
+            duration: _tabDuration,
+            curve: _tabCurve,
+            onSelected: _handleDesktopNavSelected,
+          ),
+          topBar: _buildDesktopTopBar(theme),
+          content: _buildDesktopContentNavigator(),
+          playerBar: const PlayerBar(),
+        );
+      },
+    );
+  }
+
+  Widget _buildDesktopTopBar(ThemeData theme) {
+    return AnimatedBuilder(
+      animation: _tabListenable,
+      builder: (context, _) {
+        final index = _visibleTabIndex;
+        final library = context.watch<LibraryProvider>();
+        final playlistProvider = context.watch<PlaylistProvider>();
+        final hasControls = index != 3 && index != 5;
+        return DesktopTopBar(
+          title: _tabTitle(index),
+          subtitle: _tabSubtitle(index, library, playlistProvider),
+          animationIndex: index,
+          controls: hasControls
+              ? _buildCompactControls(theme, library, bottomPadding: 0)
+              : null,
+          actions: [_buildGlobalSearchButton(theme)],
+        );
+      },
+    );
+  }
+
+  Widget _buildDesktopContentNavigator() {
+    return NavigatorPopHandler<void>(
+      onPopWithResult: (_) {
+        _contentNavigatorKey.currentState?.maybePop();
+      },
+      child: Navigator(
+        key: _contentNavigatorKey,
+        onGenerateRoute: (settings) {
+          return PageRouteBuilder<void>(
+            settings: settings,
+            pageBuilder: (_, _, _) => _DesktopLibraryPage(
+              controller: _tabController,
+              screens: _screens,
+            ),
+          );
+        },
       ),
     );
   }
@@ -823,6 +934,7 @@ class _HomeScreenState extends State<HomeScreen>
         );
 
         return Row(
+          key: const ValueKey('floating_shell'),
           children: [
             Expanded(
               child: Column(
@@ -1413,7 +1525,11 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildCompactControls(ThemeData theme, LibraryProvider library) {
+  Widget _buildCompactControls(
+    ThemeData theme,
+    LibraryProvider library, {
+    double bottomPadding = 10,
+  }) {
     final isDark = theme.brightness == Brightness.dark;
     final tabIndex = _visibleTabIndex;
     final isSongsTab = tabIndex == 0;
@@ -1430,7 +1546,7 @@ class _HomeScreenState extends State<HomeScreen>
       child: (!showSearch && !showSort)
           ? const SizedBox.shrink()
           : Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: EdgeInsets.only(bottom: bottomPadding),
               child: Row(
                 children: [
                   if (showSearch)
@@ -1683,6 +1799,38 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Root page of the desktop content navigator. Detail screens and global
+/// search push above this page inside the workspace while the rail and top
+/// bar stay put.
+class _DesktopLibraryPage extends StatelessWidget {
+  final TabController controller;
+  final List<Widget> screens;
+
+  const _DesktopLibraryPage({
+    required this.controller,
+    required this.screens,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final index = controller.index.clamp(0, screens.length - 1);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppConstants.desktopWorkspaceGutter,
+            16,
+            AppConstants.desktopWorkspaceGutter,
+            0,
+          ),
+          child: _TabSwitcher(index: index, child: screens[index]),
+        );
+      },
     );
   }
 }

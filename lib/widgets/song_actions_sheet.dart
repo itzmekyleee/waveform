@@ -72,6 +72,7 @@ Future<T?> _showGlassSheet<T>({
     enableDrag: true,
     barrierColor: Colors.black.withValues(alpha: 0.55),
     useSafeArea: true,
+    useRootNavigator: true,
     showDragHandle: false,
     shape: const RoundedRectangleBorder(),
     builder: (ctx) => GestureDetector(

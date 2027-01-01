@@ -101,9 +101,26 @@ class AppConstants {
 
   static const double navRailWidth = 180.0;
 
+  /// Icon-only navigation rail used by the desktop shell.
+  static const double desktopNavRailWidth = 76.0;
+
+  /// Horizontal padding inside the desktop workspace.
+  static const double desktopWorkspaceGutter = 24.0;
+
   /// Widest the library column gets on tablets and desktop. Past this the
   /// content would run to the window edges and read as stretched.
   static const double contentMaxWidth = 1100.0;
+
+  /// Readable width cap for desktop library / detail content.
+  static const double desktopContentMaxWidth = 1320.0;
+
+  /// Persistent Up Next dock beside the desktop workspace.
+  static const double desktopQueueDockMinWidth = 280.0;
+  static const double desktopQueueDockMaxWidth = 320.0;
+  static const double desktopQueueDockWidth = 300.0;
+
+  /// Minimum workspace width needed to keep the queue dock beside content.
+  static const double desktopDockMinWorkspaceWidth = 720.0;
 
   /// Compact, elevated navigation pill used on tablets and desktop.
   static const double floatingNavMaxWidth = 430.0;
