@@ -1,15 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/playlist_model.dart';
 import '../models/song_model.dart';
 import '../utils/equalizer_presets.dart';
+import 'notification_artwork.dart';
 import 'replay_gain_service.dart';
+import 'scanner_service.dart';
 import 'storage_service.dart';
 
 /// Builds the queue for a playback request.
@@ -48,7 +50,10 @@ class WaveformAudioHandler extends BaseAudioHandler
       AndroidLoudnessEnhancer();
   final ReplayGainService _replayGainService = ReplayGainService();
   final StorageService _storage;
+  final NotificationArtworkStore _notificationArtwork;
   late final AudioPlayer _player;
+
+  int _mediaRequestId = 0;
 
   List<Song> _queue = [];
   int _currentIndex = -1;
@@ -127,7 +132,14 @@ class WaveformAudioHandler extends BaseAudioHandler
       StreamController<void>.broadcast();
   Stream<void> get libraryChanged => _libraryChangedController.stream;
 
-  WaveformAudioHandler(this._storage) {
+  WaveformAudioHandler(
+    this._storage, {
+    ScannerService? scanner,
+    Future<Directory> Function()? cacheDirProvider,
+  }) : _notificationArtwork = NotificationArtworkStore(
+         scanner: scanner,
+         cacheDirProvider: cacheDirProvider,
+       ) {
     _equalizerEnabled = _storage.equalizerEnabled;
     _equalizerPreset = _storage.equalizerPreset;
     _equalizerGains = _storage.equalizerGains;
@@ -144,6 +156,7 @@ class WaveformAudioHandler extends BaseAudioHandler
           : null,
     );
     _init();
+    unawaited(_preloadFallbackNotificationArtwork());
   }
 
   void _init() {
@@ -151,6 +164,28 @@ class WaveformAudioHandler extends BaseAudioHandler
     _player.playbackEventStream.listen(_onPlaybackEvent);
     _player.playingStream.listen((_) => _broadcastState());
     unawaited(_applyInitialAudioSettings());
+  }
+
+  Future<void> _preloadFallbackNotificationArtwork() async {
+    final path = await _notificationArtwork.ensureFallbackArtwork();
+    if (path == null) return;
+    if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
+    final song = _queue[_currentIndex];
+    if (_notificationArtwork.songArtworkPathFor(song.id) != null) return;
+    // Push the fallback immediately if the notification was created before the
+    // bundled asset finished being copied to the cache directory.
+    mediaItem.add(_mediaItemFor(song));
+  }
+
+  Future<void> _ensureNotificationArtwork(Song song, int requestId) async {
+    final path = await _notificationArtwork.resolveSongArtwork(song);
+    if (path == null || path.isEmpty) return;
+    if (_mediaRequestId == requestId &&
+        _currentIndex >= 0 &&
+        _currentIndex < _queue.length &&
+        _queue[_currentIndex].id == song.id) {
+      mediaItem.add(_mediaItemFor(song));
+    }
   }
 
   Future<void> _applyInitialAudioSettings() async {
@@ -232,15 +267,17 @@ class WaveformAudioHandler extends BaseAudioHandler
     final albumId = song.albumId != null && song.albumId! > 0
         ? song.albumId
         : null;
+    final artworkPath = _notificationArtwork.artworkPathFor(song.id);
     return MediaItem(
       id: song.filePath,
       title: song.displayTitle,
       artist: song.displayArtist,
       album: song.displayAlbum,
       duration: song.durationMs > 0 ? song.duration : null,
-      artUri: albumId != null
-          ? Uri.parse('content://media/external/audio/albumart/$albumId')
-          : null,
+      artUri:
+          artworkPath != null && artworkPath.isNotEmpty
+              ? Uri.file(artworkPath)
+              : null,
       extras: {'songId': song.id, 'albumId': albumId},
     );
   }
@@ -253,7 +290,14 @@ class WaveformAudioHandler extends BaseAudioHandler
 
   void _syncCurrentTrackState() {
     if (_currentIndex >= 0 && _currentIndex < _queue.length) {
-      mediaItem.add(_mediaItemFor(_queue[_currentIndex]));
+      final song = _queue[_currentIndex];
+      final requestId = ++_mediaRequestId;
+      final hasArtwork =
+          _notificationArtwork.songArtworkPathFor(song.id) != null;
+      mediaItem.add(_mediaItemFor(song));
+      if (!hasArtwork) {
+        unawaited(_ensureNotificationArtwork(song, requestId));
+      }
     }
     _queueController.add(_queue);
     _broadcastState();

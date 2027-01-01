@@ -39,6 +39,7 @@ flutter:
 
   assets:
     - assets/icons/waveform-official.png
+    - assets/icons/notification_fallback.png
 
   fonts:
     - family: Inter

@@ -42,10 +42,11 @@ void main() async {
 
     final storage = StorageService();
     await storage.init();
+    final scanner = ScannerService();
 
     try {
       audioHandler = await AudioService.init<WaveformAudioHandler>(
-        builder: () => WaveformAudioHandler(storage),
+        builder: () => WaveformAudioHandler(storage, scanner: scanner),
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'com.waveform.audio.playback',
           androidNotificationChannelName: 'Waveform Music',
@@ -57,7 +58,7 @@ void main() async {
           androidResumeOnClick: true,
           androidNotificationIcon: 'drawable/ic_notification',
           notificationColor: Color(0xFF58A6FF),
-          preloadArtwork: true,
+          preloadArtwork: false,
         ),
       );
     } catch (e, stack) {
@@ -73,10 +74,8 @@ void main() async {
           context: ErrorDescription('AudioService.init'),
         ),
       );
-      audioHandler = WaveformAudioHandler(storage);
+      audioHandler = WaveformAudioHandler(storage, scanner: scanner);
     }
-
-    final scanner = ScannerService();
 
     runApp(
       MultiProvider(
