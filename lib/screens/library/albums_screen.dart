@@ -7,6 +7,9 @@ import '../../providers/player_provider.dart';
 import '../../theme/tokens.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/album_art.dart';
+import '../../widgets/desktop_interaction.dart';
+import '../../widgets/desktop_song_list.dart';
+import '../../widgets/desktop_workspace.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable_scale.dart';
 import '../../widgets/song_action_menu.dart';
@@ -26,6 +29,7 @@ class AlbumsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final rawQuery = searchQuery.text.trim();
     final query = rawQuery.toLowerCase();
 
@@ -58,10 +62,7 @@ class AlbumsScreen extends StatelessWidget {
     } else {
       header = Padding(
         padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
-        child: _SectionLabel(
-          label: 'All albums',
-          trailing: '${albums.length}',
-        ),
+        child: _SectionLabel(label: 'All albums', trailing: '${albums.length}'),
       );
     }
 
@@ -119,6 +120,7 @@ class AlbumsScreen extends StatelessWidget {
                       albumName: albumName,
                       songs: songs,
                       artSize: artSize,
+                      desktop: desktop,
                       onTap: () => _openAlbum(context, albumName, songs),
                     ),
                   );
@@ -163,17 +165,39 @@ class _AlbumCard extends StatelessWidget {
   final String albumName;
   final List<Song> songs;
   final double artSize;
+  final bool desktop;
   final VoidCallback onTap;
 
   const _AlbumCard({
     required this.albumName,
     required this.songs,
     required this.artSize,
+    this.desktop = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (!desktop) {
+      return PressableScale(
+        onTap: onTap,
+        pressedScale: 0.96,
+        child: _buildCard(context, hovered: false, focused: false),
+      );
+    }
+    return DesktopHoverRegion(
+      onTap: onTap,
+      semanticLabel: albumName,
+      builder: (context, hovered, focused) =>
+          _buildCard(context, hovered: hovered, focused: focused),
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    required bool hovered,
+    required bool focused,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(18);
@@ -181,25 +205,32 @@ class _AlbumCard extends StatelessWidget {
     final artist = firstSong.displayArtist;
     final songCount = songs.length;
     final meta = '$artist · $songCount ${songCount == 1 ? 'song' : 'songs'}';
+    final active = hovered || focused;
+    final accent = isDark ? _tealBright : _tealLight;
 
-    return PressableScale(
-      onTap: onTap,
-      pressedScale: 0.96,
-      child: Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF131419) : Colors.white,
           borderRadius: radius,
           border: Border.all(
-            color: isDark
+          color: focused
+              ? accent.withValues(alpha: 0.7)
+              : active
+              ? accent.withValues(alpha: isDark ? 0.34 : 0.3)
+              : (isDark
                 ? Colors.white.withValues(alpha: 0.07)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 0.7,
+                    : Colors.black.withValues(alpha: 0.06)),
+          width: focused ? 1.2 : 0.7,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.05),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
+            color: Colors.black.withValues(
+              alpha: isDark ? (active ? 0.42 : 0.32) : (active ? 0.1 : 0.05),
+            ),
+            blurRadius: active ? 24 : 18,
+            offset: Offset(0, active ? 9 : 6),
             ),
           ],
         ),
@@ -216,7 +247,7 @@ class _AlbumCard extends StatelessWidget {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Colors.white.withValues(alpha: 0.035),
+                          Colors.white.withValues(alpha: active ? 0.06 : 0.035),
                             Colors.transparent,
                           ],
                           stops: const [0.0, 0.55],
@@ -229,6 +260,8 @@ class _AlbumCard extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(10, 10, 10, 11),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Stack(
                   children: [
                     Hero(
                       tag: 'album_art_$albumName',
@@ -243,6 +276,45 @@ class _AlbumCard extends StatelessWidget {
                         querySize: 256,
                       ),
                     ),
+                      if (desktop)
+                        Positioned(
+                          right: 7,
+                          bottom: 7,
+                          child: IgnorePointer(
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 140),
+                              opacity: active ? 1 : 0,
+                              child: AnimatedScale(
+                                duration: const Duration(milliseconds: 140),
+                                scale: active ? 1 : 0.85,
+                                child: Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: accent,
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 21,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                     const SizedBox(height: 9),
                     Text(
                       albumName,
@@ -252,7 +324,9 @@ class _AlbumCard extends StatelessWidget {
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.1,
-                        color: theme.colorScheme.onSurface,
+                      color: active && desktop
+                          ? accent
+                          : theme.colorScheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -274,7 +348,6 @@ class _AlbumCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }
@@ -504,13 +577,17 @@ class _ActionButton extends StatelessWidget {
         children: [
           Icon(icon, size: 17, color: fg),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
-              color: fg,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
+                color: fg,
+              ),
             ),
           ),
         ],
@@ -659,33 +736,37 @@ class AlbumDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = context.read<PlayerProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final base = AppHelpers.generateArtColor(albumName);
     final accent = isDark
         ? Color.lerp(base, Colors.white, 0.42)!
         : Color.lerp(base, Colors.black, 0.42)!;
+    final subtitle = songs.isEmpty
+        ? 'No songs'
+        : '${songs.first.displayArtist} · ${_formatMeta(songs)}';
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        toolbarHeight: 48,
-        leading: const BackButton(),
-      ),
-      body: Selector<PlayerProvider, int?>(
-        selector: (_, p) => p.currentSong?.id,
-        builder: (context, currentSongId, _) {
+    return DesktopDetailScaffold(
+      title: albumName,
+      subtitle: subtitle,
+      body: Selector<PlayerProvider, ({int? songId, bool playing})>(
+        selector: (_, p) => (songId: p.currentSong?.id, playing: p.isPlaying),
+        builder: (context, playback, _) {
+          final currentSongId = playback.songId;
           return ListView.builder(
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
-            padding: const EdgeInsets.only(bottom: 90),
+            padding: EdgeInsets.only(bottom: desktop ? 24 : 90),
             itemCount: songs.length + 2,
             itemBuilder: (context, index) {
               if (index == 0) {
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                  padding: EdgeInsets.fromLTRB(
+                    desktop ? 0 : 16,
+                    2,
+                    desktop ? 0 : 16,
+                    6,
+                  ),
                   child: _AlbumDetailHero(
                     albumName: albumName,
                     songs: songs,
@@ -701,6 +782,26 @@ class AlbumDetailScreen extends StatelessWidget {
               }
               if (index == 1) {
                 final songCount = songs.length;
+                if (desktop) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 12, 2),
+                          child: _SectionLabel(
+                            label: 'Tracks',
+                            trailing:
+                                '$songCount ${songCount == 1 ? 'song' : 'songs'}',
+                            tickColor: accent,
+                          ),
+                        ),
+                        const DesktopSongListHeader(showAlbum: false),
+                      ],
+                    ),
+                  );
+                }
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(18, 12, 18, 6),
                   child: _SectionLabel(
@@ -713,6 +814,21 @@ class AlbumDetailScreen extends StatelessWidget {
 
               final songIndex = index - 2;
               final song = songs[songIndex];
+              if (desktop) {
+                return DesktopSongRow(
+                  song: song,
+                  index: songIndex,
+                  isCurrent: currentSongId == song.id,
+                  isPlaying: playback.playing && currentSongId == song.id,
+                  accent: accent,
+                  showAlbum: false,
+                  onTap: () async {
+                    await player.playSongList(songs, startIndex: songIndex);
+                    if (context.mounted) openNowPlaying(context);
+                  },
+                  onMore: () => showSongMenu(context, song),
+                );
+              }
               return TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.0, end: 1.0),
                 duration: AppHelpers.reduceMotion
@@ -800,76 +916,15 @@ class _AlbumDetailHero extends StatelessWidget {
     final artist = firstSong.displayArtist;
     final meta = '$artist · ${_formatMeta(songs)}';
 
-    final card = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [heroStart, heroEnd],
-        ),
-        border: Border.all(
-          color: accent.withValues(alpha: isDark ? 0.28 : 0.24),
-          width: 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.38)
-                : base.withValues(alpha: 0.16),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -26,
-              top: -34,
-              child: Icon(
-                Icons.album_rounded,
-                size: 148,
-                color: accent.withValues(alpha: isDark ? 0.08 : 0.1),
-              ),
-            ),
-            Positioned(
-              left: -54,
-              bottom: -76,
-              child: Container(
-                width: 170,
-                height: 170,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      base.withValues(alpha: isDark ? 0.22 : 0.16),
-                      base.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _AlbumCover(
+    final cover = _AlbumCover(
                         albumName: albumName,
                         song: firstSong,
                         size: 82,
                         borderRadius: 18,
                         glowColor: base,
                         heroTag: 'album_art_$albumName',
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
+    );
+    final info = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -907,13 +962,9 @@ class _AlbumDetailHero extends StatelessWidget {
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (onPlayAll != null && onShuffle != null) ...[
-                    const SizedBox(height: 15),
-                    Row(
+    );
+    final actions = (onPlayAll != null && onShuffle != null)
+        ? Row(
                       children: [
                         Expanded(
                           flex: 3,
@@ -947,9 +998,95 @@ class _AlbumDetailHero extends StatelessWidget {
                           ),
                         ),
                       ],
+          )
+        : null;
+
+    final card = Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [heroStart, heroEnd],
+        ),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.28 : 0.24),
+          width: 0.8,
                     ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark
+                ? Colors.black.withValues(alpha: 0.38)
+                : base.withValues(alpha: 0.16),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(
+          children: [
+            Positioned(
+              right: -26,
+              top: -34,
+              child: Icon(
+                Icons.album_rounded,
+                size: 148,
+                color: accent.withValues(alpha: isDark ? 0.08 : 0.1),
+              ),
+            ),
+            Positioned(
+              left: -54,
+              bottom: -76,
+              child: Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      base.withValues(alpha: isDark ? 0.22 : 0.16),
+                      base.withValues(alpha: 0),
                   ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(15),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 680;
+                  final titleRow = Row(
+                    children: [
+                      cover,
+                      SizedBox(width: wide ? 16 : 14),
+                      Expanded(child: info),
                 ],
+                  );
+                  if (wide) {
+                    return Row(
+                      children: [
+                        Expanded(child: titleRow),
+                        if (actions != null) ...[
+                          const SizedBox(width: 24),
+                          SizedBox(width: 300, child: actions),
+                        ],
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      titleRow,
+                      if (actions != null) ...[
+                        const SizedBox(height: 15),
+                        actions,
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
           ],

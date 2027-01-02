@@ -11,6 +11,8 @@ import '../../providers/playlist_provider.dart';
 import '../../services/playlist_transfer_service.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/app_toast.dart';
+import '../../widgets/desktop_song_list.dart';
+import '../../widgets/desktop_workspace.dart';
 import '../../widgets/playlist_cover.dart';
 import '../../widgets/playlist_dialogs.dart';
 import '../../widgets/song_action_menu.dart';
@@ -31,13 +33,9 @@ class PlaylistDetailScreen extends StatelessWidget {
     final matches = playlistProvider.playlists.where((p) => p.id == playlistId);
     if (matches.isEmpty) {
       // The playlist was just deleted; the route is being popped.
-      return Scaffold(
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-        ),
-        body: const SizedBox.shrink(),
+      return const DesktopDetailScaffold(
+        title: 'Playlist',
+        body: SizedBox.shrink(),
       );
     }
 
@@ -294,6 +292,8 @@ class _PlaylistScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.read<PlayerProvider>();
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
+    final accent = Theme.of(context).colorScheme.primary;
     final hasSongs = songs.isNotEmpty;
 
     void onSongTap(int index) async {
@@ -302,7 +302,7 @@ class _PlaylistScaffold extends StatelessWidget {
     }
 
     Widget header = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+      padding: EdgeInsets.fromLTRB(desktop ? 0 : 16, 2, desktop ? 0 : 16, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -317,12 +317,16 @@ class _PlaylistScaffold extends StatelessWidget {
                 : null,
           ),
           const SizedBox(height: 18),
-          _TrackSectionLabel(
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: desktop ? 2 : 0),
+            child: _TrackSectionLabel(
             label: 'Tracks',
             trailing: hasSongs
                 ? '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}'
                 : null,
           ),
+          ),
+          if (desktop && hasSongs) const DesktopSongListHeader(),
         ],
       ),
     );
@@ -333,7 +337,7 @@ class _PlaylistScaffold extends StatelessWidget {
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
-        padding: const EdgeInsets.only(bottom: 90),
+        padding: EdgeInsets.only(bottom: desktop ? 24 : 90),
         children: [
           header,
           const SizedBox(height: 10),
@@ -341,11 +345,32 @@ class _PlaylistScaffold extends StatelessWidget {
         ],
       );
     } else {
-      body = Selector<PlayerProvider, int?>(
-        selector: (_, p) => p.currentSong?.id,
-        builder: (context, currentSongId, _) {
+      body = Selector<PlayerProvider, ({int? songId, bool playing})>(
+        selector: (_, p) => (songId: p.currentSong?.id, playing: p.isPlaying),
+        builder: (context, playback, _) {
+          final currentSongId = playback.songId;
           Widget buildItem(int index, {required bool withDragHandle}) {
             final song = songs[index];
+            final handle = withDragHandle && reorderable
+                ? ReorderableDragStartListener(
+                    index: index,
+                    child: const _DragHandle(),
+                  )
+                : null;
+            if (desktop) {
+              return DesktopSongRow(
+                key: ValueKey('playlist_song_${song.id}'),
+                song: song,
+                index: index,
+                isCurrent: currentSongId == song.id,
+                isPlaying: playback.playing && currentSongId == song.id,
+                accent: accent,
+                showAlbum: true,
+                onTap: () => onSongTap(index),
+                onMore: () => onSongMore(song),
+                dragHandle: handle,
+              );
+            }
             return _SongRow(
               key: ValueKey('playlist_song_${song.id}'),
               song: song,
@@ -353,18 +378,13 @@ class _PlaylistScaffold extends StatelessWidget {
               isPlaying: currentSongId == song.id,
               onTap: () => onSongTap(index),
               onMore: () => onSongMore(song),
-              dragHandle: withDragHandle && reorderable
-                  ? ReorderableDragStartListener(
-                      index: index,
-                      child: const _DragHandle(),
-                    )
-                  : null,
+              dragHandle: handle,
             );
           }
 
           if (reorderable) {
             return ReorderableListView.builder(
-              padding: const EdgeInsets.only(bottom: 90),
+              padding: EdgeInsets.only(bottom: desktop ? 24 : 90),
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
@@ -397,7 +417,7 @@ class _PlaylistScaffold extends StatelessWidget {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.only(bottom: 90),
+            padding: EdgeInsets.only(bottom: desktop ? 24 : 90),
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
@@ -411,27 +431,17 @@ class _PlaylistScaffold extends StatelessWidget {
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        toolbarHeight: 48,
-        leading: const BackButton(),
+    return DesktopDetailScaffold(
+      title: title,
+      subtitle: '$eyebrow · $meta',
         actions: [
           if (onMore != null)
-            IconButton(
+          DesktopDetailAction(
+            icon: Icons.more_horiz_rounded,
               tooltip: 'Playlist options',
-              onPressed: onMore,
-              icon: Icon(
-                Icons.more_horiz_rounded,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
+            onTap: onMore!,
             ),
-          const SizedBox(width: 4),
         ],
-      ),
       body: body,
     );
   }
@@ -555,6 +565,73 @@ class _PlaylistDetailHero extends StatelessWidget {
     const accentLight = Color(0xFF314888);
     final accent = isDark ? accentDark : accentLight;
 
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          eyebrow.toUpperCase(),
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2.1,
+            color: accent,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+            height: 1.08,
+            color: titleColor,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          meta,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: bodyColor,
+          ),
+        ),
+      ],
+    );
+    final actions = (onPlayAll != null && onShuffle != null)
+        ? Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: _HeroButton(
+                  icon: Icons.play_arrow_rounded,
+                  label: 'Play all',
+                  primary: true,
+                  onTap: onPlayAll!,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                flex: 2,
+                child: _HeroButton(
+                  icon: Icons.shuffle_rounded,
+                  label: 'Shuffle',
+                  primary: false,
+                  onTap: onShuffle!,
+                  darkText: titleColor,
+                  lightText: accentLight,
+                ),
+              ),
+            ],
+          )
+        : null;
+
     final card = Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -611,85 +688,38 @@ class _PlaylistDetailHero extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.all(15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 680;
+                  final titleRow = Row(
                     children: [
                       cover,
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              eyebrow.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 2.1,
-                                color: accent,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
-                                height: 1.08,
-                                color: titleColor,
-                              ),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: bodyColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      SizedBox(width: wide ? 16 : 14),
+                      Expanded(child: info),
                     ],
-                  ),
-                  if (onPlayAll != null && onShuffle != null) ...[
-                    const SizedBox(height: 15),
-                    Row(
+                  );
+                  if (wide) {
+                    return Row(
+                          children: [
+                        Expanded(child: titleRow),
+                        if (actions != null) ...[
+                          const SizedBox(width: 24),
+                          SizedBox(width: 300, child: actions),
+                          ],
+                    ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          flex: 3,
-                          child: _HeroButton(
-                            icon: Icons.play_arrow_rounded,
-                            label: 'Play all',
-                            primary: true,
-                            onTap: onPlayAll!,
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          flex: 2,
-                          child: _HeroButton(
-                            icon: Icons.shuffle_rounded,
-                            label: 'Shuffle',
-                            primary: false,
-                            onTap: onShuffle!,
-                            darkText: titleColor,
-                            lightText: accentLight,
-                          ),
-                        ),
-                      ],
-                    ),
+                      titleRow,
+                      if (actions != null) ...[
+                        const SizedBox(height: 15),
+                        actions,
                   ],
                 ],
+                  );
+                },
               ),
             ),
           ],
@@ -782,17 +812,21 @@ class _HeroButton extends StatelessWidget {
                       : (lightText ?? const Color(0xFF2B3A67))),
           ),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
-              color: primary
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
+                color: primary
                   ? Colors.white
                   : (isDark
                         ? (darkText ?? const Color(0xFFF4F6FF))
                         : (lightText ?? const Color(0xFF2B3A67))),
+              ),
             ),
           ),
         ],

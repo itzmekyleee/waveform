@@ -305,6 +305,7 @@ class DesktopTopBar extends StatelessWidget {
   final String title;
   final String subtitle;
   final int animationIndex;
+  final Widget? leading;
   final Widget? controls;
   final List<Widget> actions;
   final Duration duration;
@@ -315,6 +316,7 @@ class DesktopTopBar extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.animationIndex,
+    this.leading,
     this.controls,
     this.actions = const [],
     this.duration = const Duration(milliseconds: 250),
@@ -385,6 +387,16 @@ class DesktopTopBar extends StatelessWidget {
       ],
     );
 
+    final titleRow = leading == null
+        ? titleBlock
+        : Row(
+            children: [
+              leading!,
+              const SizedBox(width: 10),
+              Expanded(child: titleBlock),
+            ],
+          );
+
     final actionRow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -419,7 +431,7 @@ class DesktopTopBar extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: titleBlock),
+                      Expanded(child: titleRow),
                       if (actions.isNotEmpty) ...[
                         const SizedBox(width: 12),
                         actionRow,
@@ -434,7 +446,7 @@ class DesktopTopBar extends StatelessWidget {
 
             return Row(
               children: [
-                Expanded(flex: 2, child: titleBlock),
+                Expanded(flex: 2, child: titleRow),
                 if (controls != null) ...[
                   const SizedBox(width: 20),
                   Expanded(flex: 3, child: controls!),

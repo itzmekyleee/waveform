@@ -8,6 +8,8 @@ import '../../providers/library_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_toast.dart';
+import '../../widgets/desktop_interaction.dart';
+import '../../widgets/desktop_workspace.dart';
 import '../../widgets/playlist_cover.dart';
 import '../../widgets/playlist_dialogs.dart';
 import '../../widgets/pressable_scale.dart';
@@ -19,6 +21,7 @@ class PlaylistsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final playlistProvider = context.watch<PlaylistProvider>();
     final library = context.watch<LibraryProvider>();
     final playlists = playlistProvider.playlists;
@@ -78,6 +81,7 @@ class PlaylistsScreen extends StatelessWidget {
               playlistProvider,
               library,
               playlists.isNotEmpty,
+              desktop,
             ),
             footer: playlists.isEmpty
                 ? _EmptyPlaylists(
@@ -93,6 +97,7 @@ class PlaylistsScreen extends StatelessWidget {
                 playlist,
                 songsFor(playlist),
                 index,
+                desktop,
               );
             },
           ),
@@ -107,17 +112,52 @@ class PlaylistsScreen extends StatelessWidget {
     PlaylistProvider playlistProvider,
     LibraryProvider library,
     bool hasPlaylists,
+    bool desktop,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    void openSmart(SmartPlaylist smart) {
+      final songs = playlistProvider.getSmartPlaylistSongs(
+        smart.type,
+        library.allSongs,
+      );
+      _pushPage(context, SmartPlaylistDetailScreen(smart: smart, songs: songs));
+    }
+
+    Widget smartMixes;
+    if (desktop) {
+      smartMixes = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 12.0;
+            const minWidth = 152.0;
+            final count = SmartPlaylist.all.length;
+            final columns =
+                ((constraints.maxWidth + spacing) / (minWidth + spacing))
+                    .floor()
+                    .clamp(1, count);
+            final cardWidth =
+                (constraints.maxWidth - spacing * (columns - 1)) / columns;
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
       children: [
-        const SizedBox(height: 4),
-        _SectionLabel(
-          label: 'Smart mixes',
-          trailing: '${SmartPlaylist.all.length}',
-        ),
-        const SizedBox(height: 8),
+                for (final smart in SmartPlaylist.all)
         SizedBox(
+                    width: cardWidth,
+                    height: 122,
+                    child: _SmartPlaylistCard(
+                      smart: smart,
+                      desktop: true,
+                      onTap: () => openSmart(smart),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      );
+    } else {
+      smartMixes = SizedBox(
           height: 122,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
@@ -128,20 +168,23 @@ class PlaylistsScreen extends StatelessWidget {
               final smart = SmartPlaylist.all[index];
               return _SmartPlaylistCard(
                 smart: smart,
-                onTap: () {
-                  final songs = playlistProvider.getSmartPlaylistSongs(
-                    smart.type,
-                    library.allSongs,
-                  );
-                  _pushPage(
-                    context,
-                    SmartPlaylistDetailScreen(smart: smart, songs: songs),
-                  );
-                },
+              onTap: () => openSmart(smart),
               );
             },
           ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 4),
+        _SectionLabel(
+          label: 'Smart mixes',
+          trailing: '${SmartPlaylist.all.length}',
         ),
+        const SizedBox(height: 8),
+        smartMixes,
         const SizedBox(height: 18),
         if (hasPlaylists) ...[
           _SectionLabel(label: 'My playlists'),
@@ -157,6 +200,7 @@ class PlaylistsScreen extends StatelessWidget {
     Playlist playlist,
     List<Song> songs,
     int index,
+    bool desktop,
   ) {
     final isDark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(18);
@@ -169,39 +213,18 @@ class PlaylistsScreen extends StatelessWidget {
         ? 'No songs yet'
         : '${count == 1 ? '1 song' : '$count songs'} · '
               '${_formatTotalDuration(total)}';
+    final accent = theme.colorScheme.primary;
 
-    return Padding(
-      key: ValueKey(playlist.id),
-      padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131419) : Colors.white,
-            borderRadius: radius,
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.07)
-                  : Colors.black.withValues(alpha: 0.06),
-              width: 0.7,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.05),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: InkWell(
-            borderRadius: radius,
-            onTap: () => _pushPage(
-              context,
-              PlaylistDetailScreen(playlistId: playlist.id),
-            ),
-            child: Padding(
+    void open() =>
+        _pushPage(context, PlaylistDetailScreen(playlistId: playlist.id));
+
+    Widget content({
+      required bool hovered,
+      required bool focused,
+      required bool decorated,
+    }) {
+      final active = hovered || focused;
+      final body = Padding(
               padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
               child: Row(
                 children: [
@@ -228,7 +251,9 @@ class PlaylistsScreen extends StatelessWidget {
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                             letterSpacing: -0.15,
-                            color: theme.colorScheme.onSurface,
+                      color: active && desktop
+                          ? accent
+                          : theme.colorScheme.onSurface,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -239,13 +264,23 @@ class PlaylistsScreen extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w400,
-                            color: theme.colorScheme.onSurfaceVariant
-                                .withValues(alpha: 0.9),
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.9,
+                      ),
                           ),
                         ),
                       ],
                     ),
                   ),
+            if (desktop && active)
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: accent.withValues(alpha: 0.8),
+                ),
+              ),
                   ReorderableDragStartListener(
                     index: index,
                     child: Padding(
@@ -254,13 +289,89 @@ class PlaylistsScreen extends StatelessWidget {
                         Icons.drag_handle_rounded,
                         size: 20,
                         color: theme.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.72,
+                    alpha: desktop ? 0.52 : 0.72,
                         ),
                       ),
                     ),
                   ),
                 ],
               ),
+      );
+
+      if (!decorated) return body;
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: isDark
+              ? (active ? const Color(0xFF191A20) : const Color(0xFF131419))
+              : Colors.white,
+          borderRadius: radius,
+          border: Border.all(
+            color: focused
+                ? accent.withValues(alpha: 0.65)
+                : active
+                ? accent.withValues(alpha: isDark ? 0.32 : 0.24)
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : Colors.black.withValues(alpha: 0.06)),
+            width: focused ? 1.2 : 0.7,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: isDark ? (active ? 0.38 : 0.32) : (active ? 0.09 : 0.05),
+              ),
+              blurRadius: active ? 22 : 18,
+              offset: Offset(0, active ? 8 : 6),
+            ),
+          ],
+        ),
+        child: body,
+      );
+    }
+
+    return Padding(
+      key: ValueKey(playlist.id),
+      padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
+      child: desktop
+          ? DesktopHoverRegion(
+              onTap: open,
+              semanticLabel: playlist.name,
+              builder: (context, hovered, focused) =>
+                  content(hovered: hovered, focused: focused, decorated: true),
+            )
+          : Material(
+              color: Colors.transparent,
+              borderRadius: radius,
+              clipBehavior: Clip.antiAlias,
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF131419) : Colors.white,
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.07)
+                        : Colors.black.withValues(alpha: 0.06),
+                    width: 0.7,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.32 : 0.05,
+                      ),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: open,
+                  child: content(
+                    hovered: false,
+                    focused: false,
+                    decorated: false,
             ),
           ),
         ),
@@ -361,35 +472,77 @@ class _SectionLabel extends StatelessWidget {
 class _SmartPlaylistCard extends StatelessWidget {
   final SmartPlaylist smart;
   final VoidCallback onTap;
+  final bool desktop;
 
-  const _SmartPlaylistCard({required this.smart, required this.onTap});
+  const _SmartPlaylistCard({
+    required this.smart,
+    required this.onTap,
+    this.desktop = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    if (!desktop) {
+      return PressableScale(
+        onTap: onTap,
+        pressedScale: 0.96,
+        child: SizedBox(
+          width: 138,
+          child: _buildCard(context, hovered: false, focused: false),
+        ),
+      );
+    }
+    return DesktopHoverRegion(
+      onTap: onTap,
+      semanticLabel: smart.name,
+      builder: (context, hovered, focused) =>
+          _buildCard(context, hovered: hovered, focused: focused),
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    required bool hovered,
+    required bool focused,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final gradient = smartPlaylistGradient(smart.type);
     final radius = BorderRadius.circular(18);
+    final active = hovered || focused;
 
-    return PressableScale(
-      onTap: onTap,
-      pressedScale: 0.96,
-      child: Container(
-        width: 138,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF131419) : Colors.white,
+        color: isDark
+            ? (active ? const Color(0xFF191A20) : const Color(0xFF131419))
+            : Colors.white,
           borderRadius: radius,
           border: Border.all(
-            color: isDark
+          color: focused
+              ? gradient.first.withValues(alpha: 0.8)
+              : active
+              ? gradient.first.withValues(alpha: isDark ? 0.5 : 0.38)
+              : (isDark
                 ? Colors.white.withValues(alpha: 0.07)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 0.7,
+                    : Colors.black.withValues(alpha: 0.06)),
+          width: focused ? 1.2 : 0.7,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
+            color: gradient.first.withValues(
+              alpha: active ? (isDark ? 0.22 : 0.16) : 0,
+            ),
               blurRadius: 16,
-              offset: const Offset(0, 5),
+            offset: const Offset(0, 6),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: isDark ? (active ? 0.38 : 0.3) : (active ? 0.09 : 0.05),
+            ),
+            blurRadius: active ? 20 : 16,
+            offset: Offset(0, active ? 7 : 5),
             ),
           ],
         ),
@@ -398,7 +551,10 @@ class _SmartPlaylistCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
+            AnimatedScale(
+              duration: const Duration(milliseconds: 150),
+              scale: active ? 1.06 : 1.0,
+              child: Container(
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
@@ -414,6 +570,7 @@ class _SmartPlaylistCard extends StatelessWidget {
                 ),
                 child: Icon(smart.icon, size: 18, color: Colors.white),
               ),
+            ),
               const Spacer(),
               Text(
                 smart.name,
@@ -423,7 +580,9 @@ class _SmartPlaylistCard extends StatelessWidget {
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.1,
-                  color: theme.colorScheme.onSurface,
+                color: active && desktop
+                    ? gradient.first
+                    : theme.colorScheme.onSurface,
                 ),
               ),
               const SizedBox(height: 3),
@@ -442,7 +601,6 @@ class _SmartPlaylistCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }

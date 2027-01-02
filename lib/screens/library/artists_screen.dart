@@ -9,6 +9,9 @@ import '../../providers/player_provider.dart';
 import '../../theme/tokens.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/album_art.dart';
+import '../../widgets/desktop_interaction.dart';
+import '../../widgets/desktop_song_list.dart';
+import '../../widgets/desktop_workspace.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable_scale.dart';
 import '../../widgets/song_action_menu.dart';
@@ -28,6 +31,7 @@ class ArtistsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final rawQuery = searchQuery.text.trim();
     final query = rawQuery.toLowerCase();
 
@@ -122,6 +126,7 @@ class ArtistsScreen extends StatelessWidget {
                       artistName: artistName,
                       songs: songs,
                       artSize: artSize,
+                      desktop: desktop,
                       onTap: () => _openArtist(context, artistName, songs),
                     ),
                   );
@@ -166,17 +171,39 @@ class _ArtistCard extends StatelessWidget {
   final String artistName;
   final List<Song> songs;
   final double artSize;
+  final bool desktop;
   final VoidCallback onTap;
 
   const _ArtistCard({
     required this.artistName,
     required this.songs,
     required this.artSize,
+    this.desktop = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (!desktop) {
+      return PressableScale(
+        onTap: onTap,
+        pressedScale: 0.96,
+        child: _buildCard(context, hovered: false, focused: false),
+      );
+    }
+    return DesktopHoverRegion(
+      onTap: onTap,
+      semanticLabel: artistName,
+      builder: (context, hovered, focused) =>
+          _buildCard(context, hovered: hovered, focused: focused),
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    required bool hovered,
+    required bool focused,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final firstSong = songs.isNotEmpty ? songs.first : null;
@@ -185,25 +212,32 @@ class _ArtistCard extends StatelessWidget {
     final songLabel = '$songCount ${songCount == 1 ? 'song' : 'songs'}';
     final albumLabel = '$albumCount ${albumCount == 1 ? 'album' : 'albums'}';
     final radius = BorderRadius.circular(20);
+    final active = hovered || focused;
+    final accent = isDark ? _amberBright : _amberLight;
 
-    return PressableScale(
-      onTap: onTap,
-      pressedScale: 0.96,
-      child: Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF131419) : Colors.white,
           borderRadius: radius,
           border: Border.all(
-            color: isDark
+          color: focused
+              ? accent.withValues(alpha: 0.7)
+              : active
+              ? accent.withValues(alpha: isDark ? 0.34 : 0.3)
+              : (isDark
                 ? Colors.white.withValues(alpha: 0.07)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 0.7,
+                    : Colors.black.withValues(alpha: 0.06)),
+          width: focused ? 1.2 : 0.7,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.05),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
+            color: Colors.black.withValues(
+              alpha: isDark ? (active ? 0.42 : 0.32) : (active ? 0.1 : 0.05),
+            ),
+            blurRadius: active ? 24 : 18,
+            offset: Offset(0, active ? 9 : 6),
             ),
           ],
         ),
@@ -220,7 +254,7 @@ class _ArtistCard extends StatelessWidget {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Colors.white.withValues(alpha: 0.035),
+                          Colors.white.withValues(alpha: active ? 0.06 : 0.035),
                             Colors.transparent,
                           ],
                           stops: const [0.0, 0.55],
@@ -235,11 +269,59 @@ class _ArtistCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Center(
-                        child: _ArtistAvatar(
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          _ArtistAvatar(
                           size: artSize,
                           artistName: artistName,
                           song: firstSong,
                         ),
+                          if (desktop)
+                            Positioned(
+                              right: 2,
+                              bottom: 2,
+                              child: IgnorePointer(
+                                child: AnimatedOpacity(
+                                  duration: const Duration(milliseconds: 140),
+                                  opacity: active ? 1 : 0,
+                                  child: AnimatedScale(
+                                    duration: const Duration(milliseconds: 140),
+                                    scale: active ? 1 : 0.85,
+                                    child: Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: accent,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                          width: 1,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.3,
+                                            ),
+                                            blurRadius: 9,
+                                            offset: const Offset(0, 3),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow_rounded,
+                                        size: 19,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -252,7 +334,9 @@ class _ArtistCard extends StatelessWidget {
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.1,
-                        color: theme.colorScheme.onSurface,
+                      color: active && desktop
+                          ? accent
+                          : theme.colorScheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -275,7 +359,6 @@ class _ArtistCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }
@@ -500,13 +583,17 @@ class _HeroActionButton extends StatelessWidget {
         children: [
           Icon(icon, size: 17, color: fg),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
-              color: fg,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
+                color: fg,
+              ),
             ),
           ),
         ],
@@ -657,33 +744,38 @@ class ArtistDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = context.read<PlayerProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final base = AppHelpers.generateArtColor(artistName);
     final accent = isDark
         ? Color.lerp(base, Colors.white, 0.42)!
         : Color.lerp(base, Colors.black, 0.42)!;
+    final albumCount = songs.map((s) => s.displayAlbum).toSet().length;
+    final subtitle =
+        '${songs.length} ${songs.length == 1 ? 'song' : 'songs'} · '
+        '$albumCount ${albumCount == 1 ? 'album' : 'albums'}';
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        toolbarHeight: 48,
-        leading: const BackButton(),
-      ),
-      body: Selector<PlayerProvider, int?>(
-        selector: (_, p) => p.currentSong?.id,
-        builder: (context, currentSongId, _) {
+    return DesktopDetailScaffold(
+      title: artistName,
+      subtitle: subtitle,
+      body: Selector<PlayerProvider, ({int? songId, bool playing})>(
+        selector: (_, p) => (songId: p.currentSong?.id, playing: p.isPlaying),
+        builder: (context, playback, _) {
+          final currentSongId = playback.songId;
           return ListView.builder(
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
-            padding: const EdgeInsets.only(bottom: 90),
+            padding: EdgeInsets.only(bottom: desktop ? 24 : 90),
             itemCount: songs.length + 2,
             itemBuilder: (context, index) {
               if (index == 0) {
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                  padding: EdgeInsets.fromLTRB(
+                    desktop ? 0 : 16,
+                    2,
+                    desktop ? 0 : 16,
+                    6,
+                  ),
                   child: _ArtistDetailHero(
                     artistName: artistName,
                     songs: songs,
@@ -698,6 +790,26 @@ class ArtistDetailScreen extends StatelessWidget {
               }
               if (index == 1) {
                 final songCount = songs.length;
+                if (desktop) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 12, 2),
+                          child: _SectionLabel(
+                            label: 'Tracks',
+                            trailing:
+                                '$songCount ${songCount == 1 ? 'song' : 'songs'}',
+                            tickColor: accent,
+                          ),
+                        ),
+                        const DesktopSongListHeader(showAlbum: true),
+                      ],
+                    ),
+                  );
+                }
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(18, 12, 18, 6),
                   child: _SectionLabel(
@@ -710,6 +822,21 @@ class ArtistDetailScreen extends StatelessWidget {
 
               final songIndex = index - 2;
               final song = songs[songIndex];
+              if (desktop) {
+                return DesktopSongRow(
+                  song: song,
+                  index: songIndex,
+                  isCurrent: currentSongId == song.id,
+                  isPlaying: playback.playing && currentSongId == song.id,
+                  accent: accent,
+                  showAlbum: true,
+                  onTap: () async {
+                    await player.playSongList(songs, startIndex: songIndex);
+                    if (context.mounted) openNowPlaying(context);
+                  },
+                  onMore: () => showSongMenu(context, song),
+                );
+              }
               return TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.0, end: 1.0),
                 duration: AppHelpers.reduceMotion
@@ -799,6 +926,89 @@ class _ArtistDetailHero extends StatelessWidget {
         '$songCount ${songCount == 1 ? 'song' : 'songs'} · '
         '$albumCount ${albumCount == 1 ? 'album' : 'albums'}';
 
+    final cover = _ArtistAvatar(
+                        size: 82,
+                        artistName: artistName,
+                        song: firstSong,
+                        glowColor: base,
+    );
+    final info = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'ARTIST',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 2.1,
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              artistName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.5,
+                                height: 1.06,
+                                color: titleColor,
+                              ),
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: bodyColor,
+                              ),
+                            ),
+                          ],
+    );
+    final actions = (onPlayAll != null && onShuffle != null)
+        ? Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: _HeroActionButton(
+                            icon: Icons.play_arrow_rounded,
+                            label: 'Play all',
+                            primary: true,
+                            primaryGradient: [primaryStart, primaryEnd],
+                            shadowColor: base.withValues(alpha: 0.38),
+                            secondaryText: isDark ? titleColor : accent,
+                            secondaryBorder: isDark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : base.withValues(alpha: 0.22),
+                            onTap: onPlayAll!,
+                          ),
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          flex: 2,
+                          child: _HeroActionButton(
+                            icon: Icons.shuffle_rounded,
+                            label: 'Shuffle',
+                            primary: false,
+                            primaryGradient: [primaryStart, primaryEnd],
+                            shadowColor: base.withValues(alpha: 0.38),
+                            secondaryText: isDark ? titleColor : accent,
+                            secondaryBorder: isDark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : base.withValues(alpha: 0.22),
+                            onTap: onShuffle!,
+                          ),
+                        ),
+                      ],
+          )
+        : null;
+
     final card = Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -848,105 +1058,43 @@ class _ArtistDetailHero extends StatelessWidget {
                       base.withValues(alpha: 0),
                     ],
                   ),
-                ),
+                    ),
               ),
             ),
             Padding(
               padding: const EdgeInsets.all(15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 680;
+                  final titleRow = Row(
                     children: [
-                      _ArtistAvatar(
-                        size: 82,
-                        artistName: artistName,
-                        song: firstSong,
-                        glowColor: base,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'ARTIST',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 2.1,
-                                color: accent,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              artistName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
-                                height: 1.06,
-                                color: titleColor,
-                              ),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: bodyColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      cover,
+                      SizedBox(width: wide ? 16 : 14),
+                      Expanded(child: info),
                     ],
-                  ),
-                  if (onPlayAll != null && onShuffle != null) ...[
-                    const SizedBox(height: 15),
-                    Row(
+                  );
+                  if (wide) {
+                    return Row(
                       children: [
-                        Expanded(
-                          flex: 3,
-                          child: _HeroActionButton(
-                            icon: Icons.play_arrow_rounded,
-                            label: 'Play all',
-                            primary: true,
-                            primaryGradient: [primaryStart, primaryEnd],
-                            shadowColor: base.withValues(alpha: 0.38),
-                            secondaryText: isDark ? titleColor : accent,
-                            secondaryBorder: isDark
-                                ? Colors.white.withValues(alpha: 0.14)
-                                : base.withValues(alpha: 0.22),
-                            onTap: onPlayAll!,
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          flex: 2,
-                          child: _HeroActionButton(
-                            icon: Icons.shuffle_rounded,
-                            label: 'Shuffle',
-                            primary: false,
-                            primaryGradient: [primaryStart, primaryEnd],
-                            shadowColor: base.withValues(alpha: 0.38),
-                            secondaryText: isDark ? titleColor : accent,
-                            secondaryBorder: isDark
-                                ? Colors.white.withValues(alpha: 0.14)
-                                : base.withValues(alpha: 0.22),
-                            onTap: onShuffle!,
-                          ),
-                        ),
-                      ],
-                    ),
+                        Expanded(child: titleRow),
+                        if (actions != null) ...[
+                          const SizedBox(width: 24),
+                          SizedBox(width: 300, child: actions),
                   ],
                 ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      titleRow,
+                      if (actions != null) ...[
+                        const SizedBox(height: 15),
+                        actions,
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
           ],

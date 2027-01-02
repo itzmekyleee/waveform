@@ -7,7 +7,10 @@ import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/album_art.dart';
+import '../../widgets/desktop_song_list.dart';
+import '../../widgets/desktop_workspace.dart';
 import '../../widgets/pressable_scale.dart';
+import '../../widgets/song_action_menu.dart';
 import '../../widgets/song_tile.dart';
 import '../now_playing_screen.dart';
 
@@ -23,6 +26,7 @@ class FavoritesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final playlistProvider = context.watch<PlaylistProvider>();
     final player = context.read<PlayerProvider>();
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final rawQuery = searchQuery.text.trim();
     final query = rawQuery.toLowerCase();
 
@@ -45,16 +49,26 @@ class FavoritesScreen extends StatelessWidget {
       return _FavoritesEmpty(searching: true, query: rawQuery);
     }
 
-    return Selector<PlayerProvider, int?>(
-      selector: (_, p) => p.currentSong?.id,
-      builder: (context, currentSongId, _) {
+    final accent = Theme.of(context).brightness == Brightness.dark
+        ? _rose
+        : _roseDeep;
+
+    return Selector<PlayerProvider, ({int? songId, bool playing})>(
+      selector: (_, p) => (songId: p.currentSong?.id, playing: p.isPlaying),
+      builder: (context, playback, _) {
+        final currentSongId = playback.songId;
         return ListView.builder(
-          padding: const EdgeInsets.only(top: 2, bottom: 80),
+          padding: EdgeInsets.only(top: 2, bottom: desktop ? 24 : 80),
           itemCount: favorites.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+              final hero = Padding(
+                padding: EdgeInsets.fromLTRB(
+                  desktop ? 0 : 16,
+                  2,
+                  desktop ? 0 : 16,
+                  10,
+                ),
                 child: query.isEmpty
                     ? _FavoritesHero(
                         songs: allFavorites,
@@ -64,10 +78,43 @@ class FavoritesScreen extends StatelessWidget {
                       )
                     : _SearchSummary(count: favorites.length, query: rawQuery),
               );
+              if (!desktop) return hero;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  hero,
+                  const DesktopSongListHeader(trailingWidth: 76),
+                ],
+              );
             }
 
             final song = favorites[index - 1];
-            final isPlaying = currentSongId == song.id;
+            final isCurrent = currentSongId == song.id;
+            void onTap() async {
+              await player.playSongList(favorites, startIndex: index - 1);
+              if (context.mounted) openNowPlaying(context);
+            }
+
+            if (desktop) {
+              return DesktopSongRow(
+                song: song,
+                index: index - 1,
+                isCurrent: isCurrent,
+                isPlaying: isCurrent && playback.playing,
+                accent: accent,
+                onTap: onTap,
+                onMore: () => showSongMenu(context, song),
+                trailingActions: [
+                  _FavoriteButton(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      playlistProvider.toggleFavorite(song.id);
+                    },
+                  ),
+                ],
+              );
+            }
+
             return TweenAnimationBuilder<double>(
               key: ValueKey('favorite_anim_${song.id}'),
               tween: Tween(begin: 0.0, end: 1.0),
@@ -87,13 +134,8 @@ class FavoritesScreen extends StatelessWidget {
               child: SongTile(
                 song: song,
                 index: index,
-                isPlaying: isPlaying,
-                onTap: () async {
-                  await player.playSongList(favorites, startIndex: index - 1);
-                  if (context.mounted) {
-                    openNowPlaying(context);
-                  }
-                },
+                isPlaying: isCurrent,
+                onTap: onTap,
                 trailing: _FavoriteButton(
                   onTap: () {
                     HapticFeedback.lightImpact();
@@ -127,6 +169,67 @@ class _FavoritesHero extends StatelessWidget {
         ? const Color(0xFFFFF2F6)
         : const Color(0xFF3D0C21);
     final bodyColor = titleColor.withValues(alpha: 0.66);
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'YOUR COLLECTION',
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2.1,
+            color: isDark ? _rose.withValues(alpha: 0.9) : _roseDeep,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Favorites',
+          style: TextStyle(
+            fontSize: 25,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+            height: 1.0,
+            color: titleColor,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          _collectionMeta(songs),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: bodyColor,
+          ),
+        ),
+      ],
+    );
+    final actions = Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: _HeroButton(
+            icon: Icons.play_arrow_rounded,
+            label: 'Play all',
+            primary: true,
+            onTap: onPlayAll,
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          flex: 2,
+          child: _HeroButton(
+            icon: Icons.shuffle_rounded,
+            label: 'Shuffle',
+            primary: false,
+            onTap: onShuffle,
+          ),
+        ),
+      ],
+    );
 
     final card = Container(
       decoration: BoxDecoration(
@@ -184,81 +287,30 @@ class _FavoritesHero extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.all(15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 680;
+                  final titleRow = Row(
                     children: [
                       _FavoritesMosaic(songs: songs),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'YOUR COLLECTION',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 2.1,
-                                color: isDark
-                                    ? _rose.withValues(alpha: 0.9)
-                                    : _roseDeep,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Favorites',
-                              style: TextStyle(
-                                fontSize: 25,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
-                                height: 1.0,
-                                color: titleColor,
-                              ),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              _collectionMeta(songs),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: bodyColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      SizedBox(width: wide ? 16 : 14),
+                      Expanded(child: info),
                     ],
-                  ),
-                  const SizedBox(height: 15),
-                  Row(
+                  );
+                  if (wide) {
+                    return Row(
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: _HeroButton(
-                          icon: Icons.play_arrow_rounded,
-                          label: 'Play all',
-                          primary: true,
-                          onTap: onPlayAll,
-                        ),
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        flex: 2,
-                        child: _HeroButton(
-                          icon: Icons.shuffle_rounded,
-                          label: 'Shuffle',
-                          primary: false,
-                          onTap: onShuffle,
-                        ),
-                      ),
-                    ],
-                  ),
+                        Expanded(child: titleRow),
+                        const SizedBox(width: 24),
+                        SizedBox(width: 300, child: actions),
                 ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [titleRow, const SizedBox(height: 15), actions],
+                  );
+                },
               ),
             ),
           ],
@@ -444,15 +496,19 @@ class _HeroButton extends StatelessWidget {
                 : (isDark ? const Color(0xFFFFF2F6) : _roseDeep),
           ),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
-              color: primary
-                  ? Colors.white
-                  : (isDark ? const Color(0xFFFFF2F6) : _roseDeep),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
+                color: primary
+                    ? Colors.white
+                    : (isDark ? const Color(0xFFFFF2F6) : _roseDeep),
+              ),
             ),
           ),
         ],

@@ -7,6 +7,8 @@ import '../../providers/player_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/album_art.dart';
+import '../../widgets/desktop_song_list.dart';
+import '../../widgets/desktop_workspace.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable_scale.dart';
 import '../../widgets/song_action_menu.dart';
@@ -53,6 +55,7 @@ class _SongsScreenState extends State<SongsScreen> {
     }
 
     final hasQuery = query.isNotEmpty;
+    final desktop = DesktopWorkspaceScope.isDesktopOf(context);
     final recentSongs = hasQuery
         ? const <Song>[]
         : context
@@ -77,8 +80,11 @@ class _SongsScreenState extends State<SongsScreen> {
                 (songId: player.currentSong?.id, playing: player.isPlaying),
             builder: (context, playback, _) {
               final player = context.read<PlayerProvider>();
-              final header = hasQuery
-                  ? _LibrarySearchSummary(
+              final header = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (hasQuery)
+                    _LibrarySearchSummary(
                       count: songs.length,
                       query: rawQuery,
                       sortLabel: _sortLabel(
@@ -86,26 +92,56 @@ class _SongsScreenState extends State<SongsScreen> {
                         library.sortAscending,
                       ),
                     )
-                  : _buildLibraryHeader(
+                  else
+                    _buildLibraryHeader(
                       context,
                       library,
                       songs,
                       recentSongs,
                       playback.songId,
                       playback.playing,
+                      desktop,
+                    ),
+                  if (desktop) const DesktopSongListHeader(),
+                ],
                     );
 
               return RefreshIndicator(
                 onRefresh: () => library.scanLibrary(),
                 child: ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.only(bottom: 80, top: 2),
+                  padding: EdgeInsets.only(bottom: desktop ? 24 : 80, top: 2),
                   itemCount: songs.length + 1,
                   itemBuilder: (context, index) {
                     if (index == 0) return header;
                     final songIndex = index - 1;
                     final song = songs[songIndex];
                     final isCurrent = playback.songId == song.id;
+                    void onTap() async {
+                      await player.playSongList(songs, startIndex: songIndex);
+                      if (context.mounted) openNowPlaying(context);
+                    }
+
+                    final row = desktop
+                        ? DesktopSongRow(
+                            song: song,
+                            index: songIndex,
+                            isCurrent: isCurrent,
+                            isPlaying: isCurrent && playback.playing,
+                            accent: theme.brightness == Brightness.dark
+                                ? _blueBright
+                                : _blueLight,
+                            onTap: onTap,
+                            onMore: () => showSongMenu(context, song),
+                          )
+                        : _LibrarySongRow(
+                            song: song,
+                            isCurrent: isCurrent,
+                            isPlaying: isCurrent && playback.playing,
+                            onTap: onTap,
+                            onMore: () => showSongMenu(context, song),
+                          );
+                    if (desktop) return row;
                     return TweenAnimationBuilder<double>(
                       key: ValueKey('library_anim_${song.id}'),
                       tween: Tween(begin: 0.0, end: 1.0),
@@ -122,19 +158,7 @@ class _SongsScreenState extends State<SongsScreen> {
                           ),
                         );
                       },
-                      child: _LibrarySongRow(
-                        song: song,
-                        isCurrent: isCurrent,
-                        isPlaying: isCurrent && playback.playing,
-                        onTap: () async {
-                          await player.playSongList(
-                            songs,
-                            startIndex: songIndex,
-                          );
-                          if (context.mounted) openNowPlaying(context);
-                        },
-                        onMore: () => showSongMenu(context, song),
-                      ),
+                      child: row,
                     );
                   },
                 ),
@@ -153,22 +177,51 @@ class _SongsScreenState extends State<SongsScreen> {
     List<Song> recentSongs,
     int? currentSongId,
     bool isPlaying,
+    bool desktop,
   ) {
     final player = context.read<PlayerProvider>();
     final hasRecent = recentSongs.isNotEmpty;
     final sortLabel = _sortLabel(library.sortField, library.sortAscending);
+    final horizontal = desktop ? 4.0 : 18.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (hasRecent) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            padding: EdgeInsets.fromLTRB(horizontal, 0, horizontal, 8),
             child: _SectionLabel(
               label: 'Recently played',
               trailing: '${recentSongs.length}',
             ),
           ),
+          if (desktop)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  for (final song in recentSongs)
+                    _RecentCard(
+                      song: song,
+                      isCurrent: currentSongId == song.id,
+                      isPlaying: isPlaying && currentSongId == song.id,
+                      onTap: () async {
+                        final start = recentSongs.indexWhere(
+                          (s) => s.id == song.id,
+                        );
+                        await player.playSongList(
+                          recentSongs,
+                          startIndex: start < 0 ? 0 : start,
+                        );
+                        if (context.mounted) openNowPlaying(context);
+                      },
+                    ),
+                ],
+              ),
+            )
+          else
           _RecentPlayedStrip(
             songs: recentSongs,
             currentSongId: currentSongId,
@@ -185,7 +238,7 @@ class _SongsScreenState extends State<SongsScreen> {
           const SizedBox(height: 16),
         ],
         Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+          padding: EdgeInsets.fromLTRB(horizontal, 0, horizontal, 8),
           child: _SectionLabel(
             label: 'All songs',
             trailing: '${songs.length} · $sortLabel',

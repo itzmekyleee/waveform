@@ -24,6 +24,7 @@ import '../widgets/section_switcher.dart';
 import '../widgets/desktop_shell.dart';
 import '../widgets/desktop_dock.dart';
 import '../widgets/desktop_player_bar.dart';
+import '../widgets/desktop_workspace.dart';
 import '../utils/adaptive_layout.dart';
 import '../utils/constants.dart';
 import '../utils/helpers.dart';
@@ -52,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen>
   final FocusNode _searchFocus = FocusNode();
   final GlobalKey<NavigatorState> _contentNavigatorKey =
       GlobalKey<NavigatorState>();
+  final DesktopChromeController _desktopChrome = DesktopChromeController();
   bool _desktopShellActive = false;
 
   static const _tabDuration = Duration(milliseconds: 300);
@@ -135,8 +137,10 @@ class _HomeScreenState extends State<HomeScreen>
     _tabListenable = Listenable.merge([
       _tabController,
       _tabController.animation!,
+      _desktopChrome,
     ]);
-    _queueSidebarController = AnimationController(
+    _queueSidebarController =
+        AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
     )..addStatusListener((status) {
@@ -215,6 +219,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     setWideNowPlayingHost(null);
     _tabController.dispose();
+    _desktopChrome.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
     _queueSidebarController.dispose();
@@ -426,11 +431,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (_tabController.index == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    _tabController.animateTo(
-      index,
-      duration: _tabDuration,
-      curve: _tabCurve,
-    );
+    _tabController.animateTo(index, duration: _tabDuration, curve: _tabCurve);
   }
 
   /// Keeps the carousel in step with song changes that did not come from a
@@ -821,7 +822,11 @@ class _HomeScreenState extends State<HomeScreen>
                         children: _screens,
                       ),
                     ),
-                    const SafeArea(top: false, bottom: false, child: PlayerBar()),
+                    const SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: PlayerBar(),
+                    ),
                     _MobileBottomNav(
                       controller: _tabController,
                       entries: _navEntries,
@@ -857,8 +862,7 @@ class _HomeScreenState extends State<HomeScreen>
             workspaceWidth >= AppConstants.desktopDockMinWorkspaceWidth;
         final storage = context.read<StorageService>();
         final player = context.watch<PlayerProvider>();
-        final nowPlayingOpen =
-            _nowPlayingActive && player.currentSong != null;
+        final nowPlayingOpen = _nowPlayingActive && player.currentSong != null;
         final dockVisible = storage.showQueueSidebar;
         final dockSection = nowPlayingOpen
             ? _desktopDockMode
@@ -1012,10 +1016,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 layoutBuilder: (currentChild, previousChildren) => Stack(
                   fit: StackFit.expand,
-                  children: [
-                    ...previousChildren,
-                    ?currentChild,
-                  ],
+                  children: [...previousChildren, ?currentChild],
                 ),
                 child: visible && dockContent != null
                     ? KeyedSubtree(
@@ -1069,9 +1070,8 @@ class _HomeScreenState extends State<HomeScreen>
                             player,
                             displayed,
                             onToggleQueue: _handleDesktopUpNextAction,
-                            onShowLyrics: () => _showDesktopDock(
-                              DesktopDockSection.lyrics,
-                            ),
+                            onShowLyrics: () =>
+                                _showDesktopDock(DesktopDockSection.lyrics),
                           ),
                         ),
                         Positioned(
@@ -1103,18 +1103,29 @@ class _HomeScreenState extends State<HomeScreen>
           (player) => player.currentSong,
         );
         final nowPlaying = _nowPlayingActive && song != null;
-        final hasControls = !nowPlaying && index != 3 && index != 5;
+        final detail = nowPlaying ? null : _desktopChrome.detail;
+        final hasControls =
+            !nowPlaying && detail == null && index != 3 && index != 5;
         final storage = context.read<StorageService>();
         return DesktopTopBar(
-          title: nowPlaying ? 'Now Playing' : _tabTitle(index),
+          title: nowPlaying ? 'Now Playing' : detail?.title ?? _tabTitle(index),
           subtitle: nowPlaying
               ? '${song.displayTitle} • ${song.displayArtist}'
-              : _tabSubtitle(index, library, playlistProvider),
-          animationIndex: nowPlaying ? 6 : index,
+              : detail?.subtitle ??
+                    _tabSubtitle(index, library, playlistProvider),
+          animationIndex: nowPlaying
+              ? 6
+              : detail != null
+              ? 100 + detail.title.hashCode
+              : index,
+          leading: detail != null ? _buildDesktopBackButton(theme) : null,
           controls: hasControls
               ? _buildCompactControls(theme, library, bottomPadding: 0)
               : null,
           actions: [
+            if (detail != null)
+              for (final action in detail.actions)
+                _buildDesktopDetailAction(theme, action),
             _buildDesktopQueueToggle(
               theme,
               dockVisible: storage.showQueueSidebar,
@@ -1123,6 +1134,69 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         );
       },
+    );
+  }
+
+  Widget _buildDesktopBackButton(ThemeData theme) {
+    final isDark = theme.brightness == Brightness.dark;
+    return Tooltip(
+      message: 'Back',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('desktop_detail_back'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _contentNavigatorKey.currentState?.maybePop(),
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              Icons.arrow_back_rounded,
+              size: 20,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopDetailAction(
+    ThemeData theme,
+    DesktopDetailAction action,
+  ) {
+    final isDark = theme.brightness == Brightness.dark;
+    return Tooltip(
+      message: action.tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('desktop_detail_action_${action.tooltip}'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: action.onTap,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              action.icon,
+              size: 19,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1174,7 +1248,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildDesktopContentNavigator() {
-    return NavigatorPopHandler<void>(
+    return DesktopWorkspaceScope(
+      isDesktop: true,
+      controller: _desktopChrome,
+      child: NavigatorPopHandler<void>(
       onPopWithResult: (_) {
         _contentNavigatorKey.currentState?.maybePop();
       },
@@ -1189,6 +1266,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -1402,12 +1480,8 @@ class _HomeScreenState extends State<HomeScreen>
       child: SizedBox.expand(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: _wideShowLyrics
-              ? null
-              : _onWideVertDragStart,
-          onVerticalDragUpdate: _wideShowLyrics
-              ? null
-              : _onWideVertDragUpdate,
+          onVerticalDragStart: _wideShowLyrics ? null : _onWideVertDragStart,
+          onVerticalDragUpdate: _wideShowLyrics ? null : _onWideVertDragUpdate,
           onVerticalDragEnd: _wideShowLyrics ? null : _onWideVertDragEnd,
           child: Stack(
             children: [
@@ -1426,7 +1500,11 @@ class _HomeScreenState extends State<HomeScreen>
                             section: _wideShowLyrics ? 1 : 0,
                             child: _wideShowLyrics
                                 ? _buildWideLyricsPane(displayed)
-                                : _buildWidePlayerPane(theme, player, displayed),
+                                : _buildWidePlayerPane(
+                                    theme,
+                                    player,
+                                    displayed,
+                                  ),
                           ),
                         ),
                         Positioned(
@@ -1609,16 +1687,9 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
-          Divider(
-            height: 1,
-            color: Colors.white.withValues(alpha: 0.09),
-          ),
+          Divider(height: 1, color: Colors.white.withValues(alpha: 0.09)),
           Expanded(
-            child: QueueList(
-              artSize: 40,
-              dismissible: true,
-              reorderable: true,
-            ),
+            child: QueueList(artSize: 40, dismissible: true, reorderable: true),
           ),
         ],
       ),
@@ -1963,7 +2034,9 @@ class _HomeScreenState extends State<HomeScreen>
                                       width: 24,
                                       height: 24,
                                       decoration: BoxDecoration(
-                                        color: theme.colorScheme.onSurfaceVariant
+                                        color: theme
+                                            .colorScheme
+                                            .onSurfaceVariant
                                             .withValues(alpha: 0.12),
                                         shape: BoxShape.circle,
                                       ),
@@ -2158,10 +2231,7 @@ class _DesktopLibraryPage extends StatelessWidget {
   final TabController controller;
   final List<Widget> screens;
 
-  const _DesktopLibraryPage({
-    required this.controller,
-    required this.screens,
-  });
+  const _DesktopLibraryPage({required this.controller, required this.screens});
 
   @override
   Widget build(BuildContext context) {
@@ -2169,7 +2239,14 @@ class _DesktopLibraryPage extends StatelessWidget {
       animation: controller,
       builder: (context, _) {
         final index = controller.index.clamp(0, screens.length - 1);
-        return Padding(
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppConstants.desktopContentMaxWidth,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppConstants.desktopWorkspaceGutter,
             16,
@@ -2177,6 +2254,9 @@ class _DesktopLibraryPage extends StatelessWidget {
             0,
           ),
           child: _TabSwitcher(index: index, child: screens[index]),
+              ),
+            ),
+          ),
         );
       },
     );
@@ -2300,8 +2380,7 @@ class _FloatingNavBar extends StatelessWidget {
                                       color: iconColor,
                                     ),
                                     child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
+                                    mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
                                         Icon(
                                           entries[index].$1,
@@ -2490,8 +2569,7 @@ class _MobileBottomNav extends StatelessWidget {
                     final eased = Curves.easeOutCubic.transform(selection);
                     final itemWidth =
                         width * (1 + selectedWeight * selection) / totalWeight;
-                    final iconColor =
-                        Color.lerp(
+                    final iconColor = Color.lerp(
                           scheme.onSurfaceVariant,
                           scheme.onPrimary,
                           eased,
